@@ -3,11 +3,14 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"ticketflow/internal/logging"
 )
 
 // Config reúne todos los parámetros configurables de TicketFlow.
@@ -19,6 +22,8 @@ type Config struct {
 	CookieSecure bool
 	MailLog      bool
 	InviteTTL    time.Duration
+	LogFormat    string // "json" o "text".
+	LogLevel     slog.Level
 	// BaseURL es la dirección pública usada en los enlaces enviados por correo.
 	BaseURL string
 }
@@ -31,6 +36,8 @@ func Load(getenv func(string) string) (Config, error) {
 		TokenTTL:     8 * time.Hour,
 		ResetCodeTTL: 15 * time.Minute,
 		InviteTTL:    72 * time.Hour,
+		LogFormat:    logging.FormatJSON,
+		LogLevel:     slog.LevelInfo,
 	}
 	if v := getenv("TICKETFLOW_ADDR"); v != "" {
 		cfg.Addr = v
@@ -76,6 +83,18 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("%s: booleano no válido %q", b.name, v)
 		}
 		*b.dst = parsed
+	}
+
+	if v := getenv("TICKETFLOW_LOG_FORMAT"); v != "" {
+		if v != logging.FormatJSON && v != logging.FormatText {
+			return Config{}, fmt.Errorf("TICKETFLOW_LOG_FORMAT: se espera json o text, no %q", v)
+		}
+		cfg.LogFormat = v
+	}
+	if v := getenv("TICKETFLOW_LOG_LEVEL"); v != "" {
+		if err := cfg.LogLevel.UnmarshalText([]byte(v)); err != nil {
+			return Config{}, fmt.Errorf("TICKETFLOW_LOG_LEVEL: nivel no válido %q", v)
+		}
 	}
 
 	base, err := baseURL(getenv("TICKETFLOW_BASE_URL"), cfg.Addr)

@@ -15,23 +15,28 @@ type Config struct {
 	Organizations *services.Organizations
 	Members       *services.Members
 	Tickets       *services.Tickets
+	Audit         *services.Audit
+	Notifications *services.Notifications
 	Logger        *slog.Logger
 	CookieSecure  bool
 }
 
 // Handler atiende las peticiones HTTP.
 type Handler struct {
-	auth         *services.Auth
-	orgs         *services.Organizations
-	members      *services.Members
-	tickets      *services.Tickets
-	logger       *slog.Logger
-	cookieSecure bool
+	auth          *services.Auth
+	orgs          *services.Organizations
+	members       *services.Members
+	tickets       *services.Tickets
+	audit         *services.Audit
+	notifications *services.Notifications
+	logger        *slog.Logger
+	cookieSecure  bool
 }
 
 // New construye el enrutador completo de la aplicación.
 func New(cfg Config) http.Handler {
 	h := &Handler{auth: cfg.Auth, orgs: cfg.Organizations, members: cfg.Members, tickets: cfg.Tickets,
+		audit: cfg.Audit, notifications: cfg.Notifications,
 		logger: cfg.Logger, cookieSecure: cfg.CookieSecure}
 	mux := http.NewServeMux()
 
@@ -68,6 +73,9 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("PUT "+ticket+"/status", h.requireToken(h.apiChangeStatus))
 	mux.HandleFunc("PUT "+ticket+"/assignee", h.requireToken(h.apiAssignTicket))
 
+	mux.HandleFunc("GET /api/v1/audit", h.requireToken(h.apiAudit))
+	mux.HandleFunc("GET /api/v1/notifications", h.requireToken(h.apiNotifications))
+
 	// El panel usa cookies, así que se protege frente a CSRF. La API solo
 	// admite el token en la cabecera Authorization y no lo necesita.
 	web := http.NewServeMux()
@@ -90,6 +98,7 @@ func New(cfg Config) http.Handler {
 	web.HandleFunc("GET /app/export", h.webExport)
 	web.HandleFunc("GET /app/export/tickets", h.webDownload(h.ticketExport, restoreTicketExport))
 	web.HandleFunc("GET /app/export/monthly", h.webDownload(h.monthlyExport, restoreMonthlyExport))
+	web.HandleFunc("GET /app/audit", h.webAudit)
 	web.HandleFunc("GET /app/users", h.webUsers)
 	web.HandleFunc("POST /app/users/invite", h.webInvite)
 	web.HandleFunc("GET "+services.InvitationPath, h.webAcceptForm)

@@ -23,6 +23,7 @@ type MembersConfig struct {
 	Users         *repositories.Users
 	Organizations *repositories.Organizations
 	Invitations   *repositories.Invitations
+	Notifications *repositories.Notifications
 	Mailer        mail.Sender
 	Hasher        PasswordHasher
 	InviteTTL     time.Duration
@@ -79,7 +80,8 @@ func (s *Members) Invite(ctx context.Context, actor models.User, organizationID 
 		InvitedBy:      actor.ID,
 		ExpiresAt:      now.Add(s.cfg.InviteTTL).UTC().Truncate(time.Millisecond),
 	}
-	if err := s.cfg.Invitations.Create(ctx, &inv, now); err != nil {
+	notification := models.Notification{Type: models.NotificationInvited, Subject: "Invitación a TicketFlow"}
+	if err := s.cfg.Invitations.Create(ctx, &inv, &notification, now); err != nil {
 		if errors.Is(err, repositories.ErrDuplicate) {
 			return models.Invitation{}, ErrAccountExists
 		}
@@ -97,6 +99,9 @@ func (s *Members) Invite(ctx context.Context, actor models.User, organizationID 
 	})
 	if err != nil {
 		return models.Invitation{}, fmt.Errorf("enviar invitación: %w", err)
+	}
+	if err := s.cfg.Notifications.MarkDelivered(context.WithoutCancel(ctx), notification.ID); err != nil {
+		return models.Invitation{}, err
 	}
 	return inv, nil
 }

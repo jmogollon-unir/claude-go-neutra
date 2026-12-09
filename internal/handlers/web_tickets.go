@@ -54,6 +54,23 @@ func (h *Handler) agentOptions(ctx context.Context, actor models.User, orgIDs ..
 	return options, nil
 }
 
+// pageLinks construye los enlaces de paginación conservando los criterios.
+func pageLinks(path string, values url.Values, page, totalPages int) (prev, next string) {
+	link := func(n int) string {
+		v := maps.Clone(values)
+		v.Set("page", strconv.Itoa(n))
+		return path + "?" + v.Encode()
+	}
+	if page > 1 {
+		// Desde una página fuera de rango se vuelve a la última con datos.
+		prev = link(max(1, min(page-1, totalPages)))
+	}
+	if page < totalPages {
+		next = link(page + 1)
+	}
+	return prev, next
+}
+
 // ticketControls prepara los desplegables y valores del formulario de filtros.
 func (h *Handler) ticketControls(ctx context.Context, actor models.User, values url.Values) (templates.Page, error) {
 	list := &templates.TicketList{
@@ -118,17 +135,7 @@ func (h *Handler) webTickets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	list.Tickets, list.Total, list.Page, list.TotalPages = result.Tickets, result.Total, result.Page, result.TotalPages
-	pageURL := func(n int) string {
-		values.Set("page", strconv.Itoa(n))
-		return "/app/tickets?" + values.Encode()
-	}
-	if result.Page > 1 {
-		// Desde una página fuera de rango se vuelve a la última con datos.
-		list.PrevURL = pageURL(max(1, min(result.Page-1, result.TotalPages)))
-	}
-	if result.Page < result.TotalPages {
-		list.NextURL = pageURL(result.Page + 1)
-	}
+	list.PrevURL, list.NextURL = pageLinks("/app/tickets", values, result.Page, result.TotalPages)
 	h.render(w, status, "tickets.html", page)
 }
 

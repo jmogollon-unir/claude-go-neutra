@@ -29,8 +29,10 @@ func userByEmail(ctx context.Context, q querier, email string) (models.User, err
 
 // Create guarda la invitación, sustituyendo la anterior para el mismo correo y
 // organización, y completa inv.OrganizationName. Devuelve ErrDuplicate si el
-// correo pertenece a una cuenta que no se puede incorporar.
-func (r *Invitations) Create(ctx context.Context, inv *models.Invitation, now time.Time) error {
+// correo pertenece a una cuenta que no se puede incorporar. n es la
+// notificación de la invitación: no debe contener el enlace.
+func (r *Invitations) Create(ctx context.Context, inv *models.Invitation, n *models.Notification,
+	now time.Time) error {
 	return inTx(ctx, r.db, func(tx *sql.Tx) error {
 		if err := requireManager(ctx, tx, inv.InvitedBy, inv.OrganizationID); err != nil {
 			return err
@@ -59,8 +61,22 @@ func (r *Invitations) Create(ctx context.Context, inv *models.Invitation, now ti
 		if err != nil {
 			return fmt.Errorf("guardar invitación: %w", err)
 		}
-		return tx.QueryRowContext(ctx,
-			`SELECT name FROM organizations WHERE id = ?`, inv.OrganizationID).Scan(&inv.OrganizationName)
+		if err := tx.QueryRowContext(ctx,
+			`SELECT name FROM organizations WHERE id = ?`, inv.OrganizationID).Scan(&inv.OrganizationName); err != nil {
+			return fmt.Errorf("leer organización: %w", err)
+		}
+		// Sin usuario hasta que se acepte: quien haya registrado ese correo no
+		// ha demostrado que sea suyo.
+		n.Message = fmt.Sprintf("Te han invitado a unirte a %s como %s.", inv.OrganizationName, inv.Role.Label())
+		if err := tx.QueryRowContext(ctx,
+			`INSERT INTO notifications (email, type, subject, message, created_at)
+			 VALUES (?, ?, ?, ?, ?) RETURNING id`,
+			inv.Email, n.Type, n.Subject, n.Message, toMillis(now)).Scan(&n.ID); err != nil {
+			return fmt.Errorf("guardar notificación: %w", err)
+		}
+		return insertAudit(ctx, tx, models.AuditRecord{At: now, ActorID: &inv.InvitedBy,
+			OrganizationID: &inv.OrganizationID, Action: models.ActionUserInvite, EntityType: models.EntityOrganization,
+			EntityID: inv.OrganizationID, Data: map[string]any{"email": inv.Email, "role": inv.Role}})
 	})
 }
 
@@ -139,7 +155,14 @@ func (r *Invitations) Accept(ctx context.Context, tokenHash []byte, name, passwo
 		if _, err := tx.ExecContext(ctx, `DELETE FROM invitations WHERE email = ?`, inv.Email); err != nil {
 			return fmt.Errorf("consumir invitación: %w", err)
 		}
-		return nil
+		// Aceptar demuestra que el correo es suyo.
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE notifications SET user_id = ? WHERE user_id IS NULL AND email = ?`, u.ID, inv.Email); err != nil {
+			return fmt.Errorf("vincular notificaciones: %w", err)
+		}
+		return insertAudit(ctx, tx, models.AuditRecord{At: now, ActorID: &u.ID, OrganizationID: &inv.OrganizationID,
+			Action: models.ActionInvitationAccepted, EntityType: models.EntityUser, EntityID: u.ID,
+			Data: map[string]any{"email": inv.Email, "role": inv.Role, "invited_by": inv.InvitedBy}})
 	})
 	if err != nil {
 		return models.User{}, err

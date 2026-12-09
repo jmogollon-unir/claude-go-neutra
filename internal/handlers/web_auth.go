@@ -58,7 +58,7 @@ func (h *Handler) setSessionCookie(w http.ResponseWriter, token string, expires 
 
 // redirectIfLoggedIn evita mostrar los formularios de acceso a quien ya entró.
 func (h *Handler) redirectIfLoggedIn(w http.ResponseWriter, r *http.Request) bool {
-	if _, err := h.auth.Authenticate(r.Context(), cookieToken(r)); err != nil {
+	if _, err := h.authenticate(r, cookieToken(r)); err != nil {
 		return false
 	}
 	http.Redirect(w, r, "/app/", http.StatusSeeOther)
@@ -66,7 +66,7 @@ func (h *Handler) redirectIfLoggedIn(w http.ResponseWriter, r *http.Request) boo
 }
 
 func (h *Handler) webHome(w http.ResponseWriter, r *http.Request) {
-	u, err := h.auth.Authenticate(r.Context(), cookieToken(r))
+	u, err := h.authenticate(r, cookieToken(r))
 	if errors.Is(err, services.ErrUnauthenticated) {
 		http.Redirect(w, r, "/app/login", http.StatusSeeOther)
 		return

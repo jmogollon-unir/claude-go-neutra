@@ -46,6 +46,7 @@ func newHarness(t *testing.T) harness {
 		Users:        repositories.NewUsers(db),
 		Sessions:     repositories.NewSessions(db),
 		ResetCodes:   repositories.NewResetCodes(db),
+		Audit:        repositories.NewAudit(db),
 		Mailer:       h.mail,
 		Hasher:       PasswordHasher{Iterations: 10},
 		TokenTTL:     time.Hour,

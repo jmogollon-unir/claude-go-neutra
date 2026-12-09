@@ -36,6 +36,17 @@ type Page struct {
 	List          *TicketList
 	Form          *TicketForm
 	Export        *ExportForm
+	Audit         *AuditList
+}
+
+// AuditList son los datos de la página de auditoría.
+type AuditList struct {
+	Entries          []models.AuditEntry
+	Filters          map[string]string
+	Actions          []models.Action
+	Total            int
+	Page, TotalPages int
+	PrevURL, NextURL string
 }
 
 // ExportForm son los valores de los formularios de exportación.
@@ -84,7 +95,7 @@ type TicketForm struct {
 
 var pages = parse("home.html", "register.html", "login.html", "forgot.html", "reset.html",
 	"users.html", "accept.html", "error.html",
-	"tickets.html", "ticket_form.html", "export.html")
+	"tickets.html", "ticket_form.html", "export.html", "audit.html")
 
 func parse(names ...string) map[string]*template.Template {
 	m := make(map[string]*template.Template, len(names))

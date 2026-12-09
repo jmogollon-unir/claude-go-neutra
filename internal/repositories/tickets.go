@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -343,19 +344,69 @@ func (r *Tickets) Create(ctx context.Context, actorID int64,
 			return err
 		}
 		created, err = ticketByID(ctx, tx, t.ID)
-		return err
+		if err != nil {
+			return err
+		}
+		return auditTicket(ctx, tx, actor.ID, created, models.ActionTicketCreate, created.CreatedAt,
+			snapshot(created))
 	})
 	return created, err
+}
+
+func auditTicket(ctx context.Context, q querier, actorID int64, t models.Ticket, action models.Action,
+	at time.Time, data map[string]any) error {
+	return insertAudit(ctx, q, models.AuditRecord{At: at, ActorID: &actorID, OrganizationID: &t.OrganizationID,
+		Action: action, EntityType: models.EntityTicket, EntityID: t.ID, Data: data})
+}
+
+// snapshot resume un ticket completo, para su alta y su borrado.
+func snapshot(t models.Ticket) map[string]any {
+	return map[string]any{"title": t.Title, "description": t.Description, "priority": t.Priority,
+		"status": t.Status, "category": t.Category, "tags": t.Tags, "assignee_id": t.AssigneeID,
+		"creator_id": t.CreatorID}
+}
+
+// auditUpdate registra por separado los cambios de contenido, estado y agente.
+func auditUpdate(ctx context.Context, q querier, actorID int64, prev, t models.Ticket) error {
+	if changes := t.ContentChanges(prev); len(changes) > 0 {
+		if err := auditTicket(ctx, q, actorID, t, models.ActionTicketUpdate, t.UpdatedAt, changes); err != nil {
+			return err
+		}
+	}
+	if prev.Status != t.Status {
+		if err := auditTicket(ctx, q, actorID, t, models.ActionTicketStatus, t.UpdatedAt,
+			map[string]any{"status": models.Change{From: prev.Status, To: t.Status}}); err != nil {
+			return err
+		}
+	}
+	if !sameID(prev.AssigneeID, t.AssigneeID) {
+		return auditTicket(ctx, q, actorID, t, models.ActionTicketAssign, t.UpdatedAt,
+			map[string]any{"assignee_id": models.Change{From: prev.AssigneeID, To: t.AssigneeID}})
+	}
+	return nil
+}
+
+func sameID(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // UserLookup busca un usuario dentro de la transacción en curso.
 type UserLookup func(id int64) (models.User, error)
 
 // Update modifica un ticket. change recibe al actor y el estado actual, aplica
-// las reglas y modifica el ticket.
+// las reglas y modifica el ticket; notify decide a quién avisar. Devuelve las
+// notificaciones guardadas, pendientes de enviar.
 func (r *Tickets) Update(ctx context.Context, actorID, id int64,
-	change func(actor models.User, t *models.Ticket, user UserLookup) error) (models.Ticket, error) {
-	var updated models.Ticket
+	change func(actor models.User, t *models.Ticket, user UserLookup) error,
+	notify func(actor models.User, prev, updated models.Ticket) []models.Notification,
+) (models.Ticket, []models.Notification, error) {
+	var (
+		updated models.Ticket
+		pending []models.Notification
+	)
 	err := inTx(ctx, r.db, func(tx *sql.Tx) error {
 		actor, err := currentActor(ctx, tx, actorID)
 		if err != nil {
@@ -368,6 +419,8 @@ func (r *Tickets) Update(ctx context.Context, actorID, id int64,
 		lookup := func(userID int64) (models.User, error) {
 			return scanUser(tx.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users u WHERE u.id = ?`, userID))
 		}
+		prev := t
+		prev.Tags = slices.Clone(t.Tags)
 		if err := change(actor, &t, lookup); err != nil {
 			return err
 		}
@@ -389,13 +442,38 @@ func (r *Tickets) Update(ctx context.Context, actorID, id int64,
 			return err
 		}
 		updated, err = ticketByID(ctx, tx, id)
-		return err
+		if err != nil {
+			return err
+		}
+		if err := auditUpdate(ctx, tx, actor.ID, prev, updated); err != nil {
+			return err
+		}
+		for _, n := range notify(actor, prev, updated) {
+			recipient, err := lookup(*n.UserID)
+			if err != nil {
+				return err
+			}
+			if !recipient.CanSeeTicket(updated) {
+				continue
+			}
+			wanted, err := insertForUser(ctx, tx, &n)
+			if err != nil {
+				return err
+			}
+			if wanted {
+				pending = append(pending, n)
+			}
+		}
+		return nil
 	})
-	return updated, err
+	if err != nil {
+		return models.Ticket{}, nil, err
+	}
+	return updated, pending, nil
 }
 
 // Delete elimina un ticket si authorize lo permite.
-func (r *Tickets) Delete(ctx context.Context, actorID, id int64,
+func (r *Tickets) Delete(ctx context.Context, actorID, id int64, now time.Time,
 	authorize func(actor models.User, t models.Ticket) error) error {
 	return inTx(ctx, r.db, func(tx *sql.Tx) error {
 		actor, err := currentActor(ctx, tx, actorID)
@@ -415,6 +493,6 @@ func (r *Tickets) Delete(ctx context.Context, actorID, id int64,
 		if _, err := tx.ExecContext(ctx, `DELETE FROM tickets WHERE id = ?`, id); err != nil {
 			return fmt.Errorf("eliminar ticket: %w", err)
 		}
-		return nil
+		return auditTicket(ctx, tx, actor.ID, t, models.ActionTicketDelete, now, snapshot(t))
 	})
 }

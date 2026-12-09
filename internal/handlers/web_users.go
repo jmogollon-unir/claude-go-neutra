@@ -13,7 +13,7 @@ import (
 
 // webUser devuelve el usuario de la cookie o redirige al inicio de sesión.
 func (h *Handler) webUser(w http.ResponseWriter, r *http.Request) (models.User, bool) {
-	u, err := h.auth.Authenticate(r.Context(), cookieToken(r))
+	u, err := h.authenticate(r, cookieToken(r))
 	if errors.Is(err, services.ErrUnauthenticated) {
 		http.Redirect(w, r, "/app/login", http.StatusSeeOther)
 		return models.User{}, false

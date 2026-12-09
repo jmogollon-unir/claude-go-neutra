@@ -45,6 +45,18 @@ func (r *Users) Create(ctx context.Context, u *models.User) error {
 	return insertUser(ctx, r.db, u)
 }
 
+// Register crea la cuenta de quien se registra y lo audita.
+func (r *Users) Register(ctx context.Context, u *models.User) error {
+	return inTx(ctx, r.db, func(tx *sql.Tx) error {
+		if err := insertUser(ctx, tx, u); err != nil {
+			return err
+		}
+		return insertAudit(ctx, tx, models.AuditRecord{
+			At: u.CreatedAt, ActorID: &u.ID, OrganizationID: u.OrganizationID, Action: models.ActionRegister,
+			EntityType: models.EntityUser, EntityID: u.ID, Data: map[string]any{"email": u.Email, "role": u.Role}})
+	})
+}
+
 func insertUser(ctx context.Context, q querier, u *models.User) error {
 	res, err := q.ExecContext(ctx,
 		`INSERT INTO users (id, organization_id, email, name, password_hash, role, created_at)
@@ -157,25 +169,76 @@ func (r *Users) updateMember(ctx context.Context, actorID, organizationID, userI
 			return err
 		}
 		const byMember = `SELECT ` + userColumns + ` FROM users u WHERE u.id = ? AND u.organization_id = ?`
-		if _, err := scanUser(tx.QueryRowContext(ctx, byMember, userID, organizationID)); err != nil {
+		prev, err := scanUser(tx.QueryRowContext(ctx, byMember, userID, organizationID))
+		if err != nil {
 			return err
 		}
 		if err := change(tx); err != nil {
 			return fmt.Errorf("actualizar usuario: %w", err)
 		}
-		var err error
 		u, err = scanUser(tx.QueryRowContext(ctx, byMember, userID, organizationID))
-		if err != nil || (u.Active && u.Role == models.RoleAgent) {
+		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE tickets SET assignee_id = NULL, updated_at = ?
-			 WHERE assignee_id = ? AND status NOT IN ('resolved', 'closed')`, toMillis(now), userID); err != nil {
-			return fmt.Errorf("liberar tickets: %w", err)
+		if err := auditMember(ctx, tx, actorID, organizationID, prev, u, now); err != nil {
+			return err
 		}
-		return nil
+		if u.Active && u.Role == models.RoleAgent {
+			return nil
+		}
+		return releaseTickets(ctx, tx, actorID, organizationID, userID, now)
 	})
 	return u, err
+}
+
+func auditMember(ctx context.Context, q querier, actorID, organizationID int64,
+	prev, u models.User, now time.Time) error {
+	record := models.AuditRecord{At: now, ActorID: &actorID, OrganizationID: &organizationID,
+		EntityType: models.EntityUser, EntityID: u.ID, Data: map[string]any{"email": u.Email}}
+	switch {
+	case prev.Role != u.Role:
+		record.Action = models.ActionRoleChange
+		record.Data["role"] = models.Change{From: prev.Role, To: u.Role}
+	case prev.Active && !u.Active:
+		record.Action = models.ActionUserDeactivate
+	case !prev.Active && u.Active:
+		record.Action = models.ActionUserReactivate
+	default:
+		return nil // Sin cambios que registrar.
+	}
+	return insertAudit(ctx, q, record)
+}
+
+// releaseTickets deja sin asignar los tickets pendientes del usuario.
+func releaseTickets(ctx context.Context, tx *sql.Tx, actorID, organizationID, userID int64, now time.Time) error {
+	rows, err := tx.QueryContext(ctx,
+		`UPDATE tickets SET assignee_id = NULL, updated_at = ?
+		 WHERE assignee_id = ? AND status NOT IN ('resolved', 'closed') RETURNING id`, toMillis(now), userID)
+	if err != nil {
+		return fmt.Errorf("liberar tickets: %w", err)
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return fmt.Errorf("liberar tickets: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("liberar tickets: %w", err)
+	}
+	for _, id := range ids {
+		if err := insertAudit(ctx, tx, models.AuditRecord{
+			At: now, ActorID: &actorID, OrganizationID: &organizationID, Action: models.ActionTicketAssign,
+			EntityType: models.EntityTicket, EntityID: id,
+			Data: map[string]any{"assignee_id": models.Change{From: userID, To: nil}, "automatic": true},
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ByEmail busca un usuario por su correo normalizado.

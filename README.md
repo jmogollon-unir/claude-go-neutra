@@ -8,6 +8,7 @@ Módulos implementados:
 2. **Organizaciones, usuarios y roles**: alta, consulta y desactivación de organizaciones; invitación, cambio de rol, desactivación y reactivación de usuarios.
 3. **Gestión de tickets**: alta, consulta, edición, estado, asignación y borrado, con búsqueda, filtros, ordenación, paginación y recuento por estado.
 4. **Reportes y exportación**: tickets en CSV, PDF y ZIP, e informe mensual por agente.
+5. **Auditoría, logs y notificaciones**: registro de acciones, log estructurado y avisos por correo.
 
 ## Requisitos y arranque
 
@@ -34,7 +35,9 @@ Hay que ejecutar el programa desde la raíz del repositorio o indicar `TICKETFLO
 | `TICKETFLOW_INVITE_TTL` | `72h` | Vida de las invitaciones |
 | `TICKETFLOW_BASE_URL` | según `TICKETFLOW_ADDR` | Dirección pública de los enlaces enviados por correo, p. ej. `https://soporte.example` |
 | `TICKETFLOW_COOKIE_SECURE` | `false` | Marca la cookie como `Secure`; actívalo si se sirve por HTTPS |
-| `TICKETFLOW_MAIL_LOG` | `false` | Escribe los correos en el log. Solo para desarrollo: incluyen códigos y enlaces de invitación |
+| `TICKETFLOW_LOG_FORMAT` | `json` | Formato del log: `json` o `text` |
+| `TICKETFLOW_LOG_LEVEL` | `info` | `debug`, `info`, `warn` o `error` |
+| `TICKETFLOW_MAIL_LOG` | `false` | Escribe los correos en el log. Solo para desarrollo: incluyen códigos y enlaces de invitación. Requiere nivel `info` o `debug` |
 
 ## Datos de prueba
 
@@ -275,6 +278,61 @@ Para el mes `AAAA-MM` en UTC (por defecto, el actual):
 | `org_admin`, `agent` | Su organización; el informe incluye a los agentes activos aunque no tengan actividad |
 | `client` | Solo sus tickets; el informe muestra únicamente a los agentes que los atienden |
 
+## Auditoría
+
+`GET /api/v1/audit` y la página `/app/audit`, solo para administradores: el global ve todo y el de organización, lo relativo a la suya (incluido lo que haga en ella el administrador global).
+
+| Parámetro | Descripción |
+|---|---|
+| `action` | Una de las acciones de la tabla siguiente |
+| `user_id`, `user_email` | Quién actuó |
+| `entity_type`, `entity_id` | Sobre qué: `user`, `organization` o `ticket` |
+| `organization_id` | Organización; nunca amplía lo visible |
+| `from`, `to` | `AAAA-MM-DD` o RFC 3339, extremos incluidos |
+| `page`, `per_page` | Como en los tickets. Orden: de la más reciente a la más antigua |
+
+| Acciones | Datos guardados |
+|---|---|
+| `auth.register`, `auth.login`, `auth.logout`, `auth.password_reset_requested`, `auth.password_reset` | Correo y rol en el registro |
+| `auth.login_failed` | Correo intentado, solo si tiene forma de correo |
+| `organization.create`, `organization.deactivate` | Nombre al crear |
+| `user.invite`, `user.invitation_accepted`, `user.role_change`, `user.deactivate`, `user.reactivate` | Correo y, si procede, rol anterior y nuevo |
+| `ticket.create`, `ticket.delete` | Copia del ticket |
+| `ticket.update`, `ticket.status_change`, `ticket.assign` | Valor anterior y nuevo de cada campo |
+| `export.tickets`, `export.monthly_report` | Formato, nombre, filtros y número de filas |
+
+```json
+{"id": 12, "at": "2026-12-09T21:39:55.66Z", "user_id": 2, "user_email": "admin@acme.example",
+ "organization_id": 1, "action": "ticket.status_change", "entity_type": "ticket", "entity_id": 1,
+ "data": {"status": {"from": "open", "to": "in_progress"}}, "request_id": "GLZM7…"}
+```
+
+- La entrada se guarda **en la misma transacción** que el cambio: si no se puede auditar, el cambio no se hace. Una exportación que no se pueda auditar no se entrega.
+- El registro es de solo inserción (lo impiden disparadores de la base de datos) y nunca contiene contraseñas, tokens ni códigos.
+- No se audita lo que no cambia nada, ni las consultas, ni la carga de fixtures.
+- Como el resto de datos, **se pierde al parar la aplicación**.
+
+## Log de la aplicación
+
+Salida estructurada con `log/slog` por la salida de error, en JSON por defecto. Cada petición produce un registro con método, ruta, estado, duración, usuario y `request_id`. Ese identificador se devuelve en la cabecera `X-Request-ID` y aparece en las entradas de auditoría. No se registran cuerpos, cadenas de consulta ni cabeceras.
+
+```json
+{"time":"…","level":"INFO","msg":"petición","method":"PUT","path":"/api/v1/tickets/1/status","status":200,"duration_ms":0,"user_id":2,"request_id":"GLZM7…"}
+```
+
+## Notificaciones
+
+| Cuándo | Quién recibe el correo |
+|---|---|
+| Se asigna un ticket | El nuevo agente |
+| Cambia el estado | Quien creó el ticket y el agente asignado |
+| Se invita a un usuario | La persona invitada |
+
+- Nadie recibe aviso de sus propias acciones. Tampoco quien esté desactivado o ya no pueda ver el ticket.
+- Dejar un ticket sin asignar no genera aviso.
+- `GET /api/v1/notifications` (con `page` y `per_page`) lista las **propias**. El enlace de invitación nunca se incluye. Quien es invitado ve ese aviso en su lista después de aceptar, que es cuando demuestra que el correo es suyo.
+- Los correos se envían tras confirmar el cambio. Si el envío de un aviso de ticket falla, el cambio se conserva, se registra el error y la notificación queda con `delivered: false`; no hay reintentos. Si falla el de una invitación, la operación devuelve error y se puede repetir.
+
 ## Panel web
 
 | Ruta | Contenido |
@@ -290,6 +348,7 @@ Para el mes `AAAA-MM` en UTC (por defecto, el actual):
 | `/app/tickets/new` | Alta de un ticket |
 | `/app/tickets/{id}` | Consulta y edición; el personal cambia además estado y agente |
 | `/app/export` | Exportación de tickets y del informe mensual, eligiendo formato y nombre |
+| `/app/audit` | Registro de auditoría con filtros (solo administradores) |
 
 Para probar la recuperación o las invitaciones a mano, arranca con `TICKETFLOW_MAIL_LOG=true` y copia del log el código o el enlace.
 
@@ -306,7 +365,7 @@ En la gestión de usuarios, el panel permite listar e invitar. El borrado de tic
 - Solicitar un código responde igual exista o no la cuenta. El registro sí indica si un correo ya está en uso.
 - El panel usa cookie `HttpOnly` y `SameSite=Lax`, y rechaza envíos desde otros orígenes con `http.CrossOriginProtection`.
 
-**Limitación conocida:** no hay límite de frecuencia en registro, inicio de sesión, solicitud de códigos ni envío de invitaciones. Debe añadirse antes de exponer el servicio a Internet.
+**Limitación conocida:** no hay límite de frecuencia en registro, inicio de sesión, solicitud de códigos, envío de invitaciones ni exportaciones. Las peticiones anónimas, además, añaden datos en memoria (cuentas y auditoría). Debe añadirse antes de exponer el servicio a Internet.
 
 ## Arquitectura
 
@@ -321,6 +380,7 @@ internal/models/        entidades del dominio
 internal/templates/     plantillas HTML y CSS embebidos
 internal/mail/          interfaz de envío e implementación en memoria
 internal/export/        generación de CSV, PDF y ZIP
+internal/logging/       log estructurado
 internal/fixtures/      carga de los datos de prueba
 fixtures/               datos de prueba en JSON
 ```

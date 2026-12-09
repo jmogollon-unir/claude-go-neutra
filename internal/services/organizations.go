@@ -58,7 +58,7 @@ func (s *Organizations) Create(ctx context.Context, actor models.User, name stri
 		return models.Organization{}, err
 	}
 	o := models.Organization{Name: name, CreatedAt: s.now().UTC().Truncate(time.Millisecond)}
-	if err := s.repo.Create(ctx, &o); err != nil {
+	if err := s.repo.Add(ctx, actor.ID, &o); err != nil {
 		if errors.Is(err, repositories.ErrDuplicate) {
 			return models.Organization{}, ErrOrganizationExists
 		}
@@ -90,7 +90,7 @@ func (s *Organizations) Deactivate(ctx context.Context, actor models.User, id in
 	if !actor.CanManageOrganizations() {
 		return models.Organization{}, ErrForbidden
 	}
-	if err := s.repo.Deactivate(ctx, id); err != nil {
+	if err := s.repo.Deactivate(ctx, actor.ID, id, s.now()); err != nil {
 		return models.Organization{}, fromRepository(err)
 	}
 	o, err := s.repo.ByID(ctx, id)

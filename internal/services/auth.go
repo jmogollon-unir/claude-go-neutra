@@ -39,6 +39,7 @@ type AuthConfig struct {
 	Users        *repositories.Users
 	Sessions     *repositories.Sessions
 	ResetCodes   *repositories.ResetCodes
+	Audit        *repositories.Audit
 	Mailer       mail.Sender
 	Hasher       PasswordHasher
 	TokenTTL     time.Duration
@@ -86,7 +87,7 @@ func (a *Auth) Register(ctx context.Context, email, name, password string) (mode
 		Role:         models.RoleClient,
 		CreatedAt:    a.cfg.Now().UTC().Truncate(time.Millisecond),
 	}
-	if err := a.cfg.Users.Create(ctx, &u); err != nil {
+	if err := a.cfg.Users.Register(ctx, &u); err != nil {
 		if errors.Is(err, repositories.ErrDuplicate) {
 			return models.User{}, ErrEmailTaken
 		}
@@ -107,13 +108,13 @@ func (a *Auth) Login(ctx context.Context, email, password string) (LoginResult, 
 	u, err := a.cfg.Users.ByEmail(ctx, NormalizeEmail(email))
 	if errors.Is(err, repositories.ErrNotFound) {
 		a.cfg.Hasher.Verify(a.dummyHash, password)
-		return LoginResult{}, ErrInvalidCredentials
+		return LoginResult{}, a.loginFailed(ctx, nil, email)
 	}
 	if err != nil {
 		return LoginResult{}, err
 	}
 	if !a.cfg.Hasher.Verify(u.PasswordHash, password) {
-		return LoginResult{}, ErrInvalidCredentials
+		return LoginResult{}, a.loginFailed(ctx, &u, email)
 	}
 
 	now := a.cfg.Now().UTC().Truncate(time.Millisecond)
@@ -131,11 +132,31 @@ func (a *Auth) Login(ctx context.Context, email, password string) (LoginResult, 
 	}
 	if err := a.cfg.Sessions.Create(ctx, session, u.PasswordHash); err != nil {
 		if errors.Is(err, repositories.ErrNotFound) {
-			return LoginResult{}, ErrInvalidCredentials
+			return LoginResult{}, a.loginFailed(ctx, &u, email)
 		}
 		return LoginResult{}, err
 	}
 	return LoginResult{Token: token, ExpiresAt: session.ExpiresAt, User: u}, nil
+}
+
+// loginFailed audita un intento fallido y devuelve el error para el cliente. u
+// es la cuenta atacada, si existe.
+func (a *Auth) loginFailed(ctx context.Context, u *models.User, email string) error {
+	record := models.AuditRecord{At: a.cfg.Now(), Action: models.ActionLoginFailed,
+		EntityType: models.EntityUser, Data: map[string]any{}}
+	if u != nil {
+		record.EntityID, record.OrganizationID = u.ID, u.OrganizationID
+	}
+	// Solo se anota lo que parece un correo: en ese campo puede acabar una contraseña.
+	fields := map[string]string{}
+	email = NormalizeEmail(email)
+	if validateEmail(email, fields); len(fields) == 0 {
+		record.Data["email"] = email
+	}
+	if err := a.cfg.Audit.Record(ctx, record); err != nil {
+		return err
+	}
+	return ErrInvalidCredentials
 }
 
 // Authenticate devuelve el usuario propietario de un token vigente.
@@ -152,7 +173,7 @@ func (a *Auth) Authenticate(ctx context.Context, token string) (models.User, err
 
 // Logout revoca el token.
 func (a *Auth) Logout(ctx context.Context, token string) error {
-	return a.cfg.Sessions.Delete(ctx, digest(token))
+	return a.cfg.Sessions.Delete(ctx, digest(token), a.cfg.Now())
 }
 
 // RequestPasswordReset envía un código si el correo pertenece a una cuenta. El
@@ -173,7 +194,8 @@ func (a *Auth) RequestPasswordReset(ctx context.Context, email string) error {
 	}
 
 	code := newResetCode()
-	err = a.cfg.ResetCodes.Replace(ctx, u.ID, digest(code), a.cfg.Now().Add(a.cfg.ResetCodeTTL))
+	now := a.cfg.Now()
+	err = a.cfg.ResetCodes.Replace(ctx, u.ID, digest(code), now.Add(a.cfg.ResetCodeTTL), now)
 	if errors.Is(err, repositories.ErrNotFound) {
 		return nil // Desactivado entre la consulta y la escritura.
 	}

@@ -71,3 +71,40 @@ CREATE TABLE ticket_tags (
     tag       TEXT    NOT NULL,
     PRIMARY KEY (ticket_id, tag)
 );
+
+-- Sin claves ajenas: el registro debe sobrevivir a lo que describe.
+CREATE TABLE audit_log (
+    id              INTEGER PRIMARY KEY,
+    at              INTEGER NOT NULL,
+    actor_id        INTEGER,
+    actor_email     TEXT    NOT NULL,
+    organization_id INTEGER,
+    action          TEXT    NOT NULL,
+    entity_type     TEXT    NOT NULL,
+    entity_id       INTEGER,
+    data            TEXT    NOT NULL,
+    request_id      TEXT    NOT NULL
+);
+
+CREATE INDEX audit_log_organization ON audit_log(organization_id, at);
+
+CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'la auditoría es de solo inserción'); END;
+
+CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'la auditoría es de solo inserción'); END;
+
+CREATE TABLE notifications (
+    id         INTEGER PRIMARY KEY,
+    -- NULL mientras la persona invitada no tenga cuenta.
+    user_id    INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    email      TEXT    NOT NULL,
+    type       TEXT    NOT NULL,
+    ticket_id  INTEGER,
+    subject    TEXT    NOT NULL,
+    message    TEXT    NOT NULL,
+    created_at INTEGER NOT NULL,
+    delivered  INTEGER NOT NULL DEFAULT 0 CHECK (delivered IN (0, 1))
+);
+
+CREATE INDEX notifications_user ON notifications(user_id, id);

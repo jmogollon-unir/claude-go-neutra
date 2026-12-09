@@ -69,7 +69,11 @@ func build(ctx context.Context, db *sql.DB, opts Options) (*App, error) {
 	if opts.Config.MailLog {
 		sender.Logger = opts.Logger
 	}
+	audit := repositories.NewAudit(db)
+	notificationRepo := repositories.NewNotifications(db)
+	notifications := services.NewNotifications(notificationRepo, sender, opts.Config.BaseURL, opts.Logger)
 	auth, err := services.NewAuth(services.AuthConfig{
+		Audit:        audit,
 		Users:        users,
 		Sessions:     repositories.NewSessions(db),
 		ResetCodes:   repositories.NewResetCodes(db),
@@ -88,6 +92,7 @@ func build(ctx context.Context, db *sql.DB, opts Options) (*App, error) {
 		Users:         users,
 		Organizations: organizations,
 		Invitations:   repositories.NewInvitations(db),
+		Notifications: notificationRepo,
 		Mailer:        sender,
 		Hasher:        hasher,
 		InviteTTL:     opts.Config.InviteTTL,
@@ -100,7 +105,9 @@ func build(ctx context.Context, db *sql.DB, opts Options) (*App, error) {
 			Auth:          auth,
 			Organizations: services.NewOrganizations(organizations, time.Now),
 			Members:       members,
-			Tickets:       services.NewTickets(tickets, users, time.Now),
+			Tickets:       services.NewTickets(tickets, users, notifications, time.Now),
+			Audit:         services.NewAudit(audit, time.Now),
+			Notifications: notifications,
 			Logger:        opts.Logger,
 			CookieSecure:  opts.Config.CookieSecure,
 		}),

@@ -1,0 +1,67 @@
+{{define "content"}}
+{{$f := .Audit.Filters}}
+{{range $name, $message := .Fields}}<p class="error">{{$name}}: {{$message}}</p>{{end}}
+<form method="get" action="/app/audit" class="filters">
+  <label>Acción
+    <select name="action">
+      <option value="">Todas</option>
+      {{range .Audit.Actions}}<option value="{{.}}"{{if eq (print .) $f.action}} selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
+  </label>
+  <label>Correo del usuario
+    <input type="email" name="user_email" value="{{$f.user_email}}">
+  </label>
+  <label>Sobre
+    <select name="entity_type">
+      <option value="">Cualquier cosa</option>
+      <option value="user"{{if eq $f.entity_type "user"}} selected{{end}}>Usuario</option>
+      <option value="organization"{{if eq $f.entity_type "organization"}} selected{{end}}>Organización</option>
+      <option value="ticket"{{if eq $f.entity_type "ticket"}} selected{{end}}>Ticket</option>
+    </select>
+  </label>
+  <label>Identificador
+    <input type="number" min="1" name="entity_id" value="{{$f.entity_id}}">
+  </label>
+  {{if .Organizations}}
+  <label>Organización
+    <select name="organization_id">
+      <option value="">Todas</option>
+      {{range .Organizations}}<option value="{{.ID}}"{{if eq (print .ID) $f.organization_id}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  {{end}}
+  <label>Desde (UTC)
+    <input type="date" name="from" value="{{$f.from}}">
+  </label>
+  <label>Hasta (UTC)
+    <input type="date" name="to" value="{{$f.to}}">
+  </label>
+  <button type="submit">Buscar</button>
+</form>
+<p><a href="/app/audit">Quitar filtros</a></p>
+
+<p>{{.Audit.Total}} {{if eq .Audit.Total 1}}entrada{{else}}entradas{{end}}</p>
+<div class="table">
+<table>
+  <thead><tr><th>Fecha (UTC)</th><th>Usuario</th><th>Acción</th><th>Sobre</th><th>Datos</th></tr></thead>
+  <tbody>
+    {{range .Audit.Entries}}
+    <tr>
+      <td>{{.At.Format "02/01/2006 15:04:05"}}</td>
+      <td>{{if .ActorEmail}}{{.ActorEmail}}{{else}}Anónimo{{end}}</td>
+      <td>{{.Action.Label}}</td>
+      <td>{{if eq .EntityType "ticket"}}Ticket{{else if eq .EntityType "user"}}Usuario{{else}}Organización{{end}}{{with .EntityID}} #{{.}}{{end}}</td>
+      <td><details><summary>Ver</summary><pre>{{printf "%s" .Data}}</pre></details></td>
+    </tr>
+    {{else}}
+    <tr><td colspan="5">No hay entradas que mostrar.</td></tr>
+    {{end}}
+  </tbody>
+</table>
+</div>
+<p class="pages">
+  {{with .Audit.PrevURL}}<a href="{{.}}">Anterior</a>{{end}}
+  {{if .Audit.TotalPages}}<span>Página {{.Audit.Page}} de {{.Audit.TotalPages}}</span>{{end}}
+  {{with .Audit.NextURL}}<a href="{{.}}">Siguiente</a>{{end}}
+</p>
+{{end}}

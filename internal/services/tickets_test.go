@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -20,7 +21,9 @@ type ticketWorld struct {
 func newTicketWorld(t *testing.T) ticketWorld {
 	t.Helper()
 	w := newWorld(t)
-	return ticketWorld{w, NewTickets(repositories.NewTickets(w.db), repositories.NewUsers(w.db), w.clock.now)}
+	notifier := NewNotifications(repositories.NewNotifications(w.db), w.mail, "http://tickets.example",
+		slog.New(slog.DiscardHandler))
+	return ticketWorld{w, NewTickets(repositories.NewTickets(w.db), repositories.NewUsers(w.db), notifier, w.clock.now)}
 }
 
 func (w ticketWorld) open(t *testing.T, actor models.User, in NewTicket) models.Ticket {

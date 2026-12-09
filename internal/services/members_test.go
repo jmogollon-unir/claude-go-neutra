@@ -34,7 +34,8 @@ func newWorld(t *testing.T) *world {
 	w.orgs = NewOrganizations(orgRepo, h.clock.now)
 	w.members = NewMembers(MembersConfig{
 		Users: users, Organizations: orgRepo, Invitations: repositories.NewInvitations(h.db),
-		Mailer: h.mail, Hasher: PasswordHasher{Iterations: 10}, InviteTTL: 48 * time.Hour,
+		Notifications: repositories.NewNotifications(h.db),
+		Mailer:        h.mail, Hasher: PasswordHasher{Iterations: 10}, InviteTTL: 48 * time.Hour,
 		BaseURL: "http://tickets.example", Now: h.clock.now,
 	})
 

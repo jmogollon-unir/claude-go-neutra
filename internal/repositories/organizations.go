@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"ticketflow/internal/models"
 )
@@ -17,7 +18,11 @@ func NewOrganizations(db *sql.DB) *Organizations { return &Organizations{db: db}
 
 // Create inserta la organización. Si o.ID es 0, SQLite asigna el identificador.
 func (r *Organizations) Create(ctx context.Context, o *models.Organization) error {
-	res, err := r.db.ExecContext(ctx,
+	return insertOrganization(ctx, r.db, o)
+}
+
+func insertOrganization(ctx context.Context, q querier, o *models.Organization) error {
+	res, err := q.ExecContext(ctx,
 		`INSERT INTO organizations (id, name, created_at) VALUES (NULLIF(?, 0), ?, ?)`,
 		o.ID, o.Name, toMillis(o.CreatedAt))
 	if isUniqueViolation(err) {
@@ -29,6 +34,18 @@ func (r *Organizations) Create(ctx context.Context, o *models.Organization) erro
 	o.Active = true
 	o.ID, err = res.LastInsertId()
 	return err
+}
+
+// Add crea una organización por orden de actorID y lo audita.
+func (r *Organizations) Add(ctx context.Context, actorID int64, o *models.Organization) error {
+	return inTx(ctx, r.db, func(tx *sql.Tx) error {
+		if err := insertOrganization(ctx, tx, o); err != nil {
+			return err
+		}
+		return insertAudit(ctx, tx, models.AuditRecord{At: o.CreatedAt, ActorID: &actorID, OrganizationID: &o.ID,
+			Action: models.ActionOrganizationCreate, EntityType: models.EntityOrganization, EntityID: o.ID,
+			Data: map[string]any{"name": o.Name}})
+	})
 }
 
 const organizationColumns = `id, name, active, created_at`
@@ -76,16 +93,17 @@ func (r *Organizations) List(ctx context.Context) ([]models.Organization, error)
 
 // Deactivate desactiva la organización y anula las sesiones, los códigos de
 // recuperación y las invitaciones pendientes ligados a ella.
-func (r *Organizations) Deactivate(ctx context.Context, id int64) error {
+func (r *Organizations) Deactivate(ctx context.Context, actorID, id int64, now time.Time) error {
 	return inTx(ctx, r.db, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE organizations SET active = 0 WHERE id = ?`, id)
-		if err != nil {
-			return fmt.Errorf("desactivar organización: %w", err)
+		err := requireActiveOrganization(ctx, tx, id)
+		if errors.Is(err, ErrInactive) {
+			return nil // Ya estaba desactivada: no hay cambio que registrar.
 		}
-		if n, err := res.RowsAffected(); err != nil {
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE organizations SET active = 0 WHERE id = ?`, id); err != nil {
 			return fmt.Errorf("desactivar organización: %w", err)
-		} else if n == 0 {
-			return ErrNotFound
 		}
 		for _, q := range []string{
 			`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE organization_id = ?)`,
@@ -96,6 +114,7 @@ func (r *Organizations) Deactivate(ctx context.Context, id int64) error {
 				return fmt.Errorf("revocar accesos de la organización: %w", err)
 			}
 		}
-		return nil
+		return insertAudit(ctx, tx, models.AuditRecord{At: now, ActorID: &actorID, OrganizationID: &id,
+			Action: models.ActionOrganizationDeactivate, EntityType: models.EntityOrganization, EntityID: id})
 	})
 }

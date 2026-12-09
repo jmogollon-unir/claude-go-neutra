@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log/slog"
 	"testing"
 	"time"
 )
@@ -17,6 +18,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Addr != "127.0.0.1:8080" || cfg.TokenTTL != 8*time.Hour || cfg.ResetCodeTTL != 15*time.Minute {
 		t.Fatalf("valores por defecto inesperados: %+v", cfg)
 	}
+	if cfg.LogFormat != "json" || cfg.LogLevel != slog.LevelInfo {
+		t.Fatalf("log por defecto: %+v", cfg)
+	}
 	if cfg.CookieSecure || cfg.MailLog {
 		t.Fatalf("los indicadores deben estar desactivados: %+v", cfg)
 	}
@@ -31,6 +35,8 @@ func TestLoadOverrides(t *testing.T) {
 		"TICKETFLOW_MAIL_LOG":       "1",
 		"TICKETFLOW_FIXTURES_DIR":   "/tmp/f",
 		"TICKETFLOW_INVITE_TTL":     "24h",
+		"TICKETFLOW_LOG_FORMAT":     "text",
+		"TICKETFLOW_LOG_LEVEL":      "debug",
 		"TICKETFLOW_BASE_URL":       "https://soporte.example/",
 	}))
 	if err != nil {
@@ -38,7 +44,8 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	want := Config{Addr: ":9000", FixturesDir: "/tmp/f", TokenTTL: 30 * time.Minute,
 		ResetCodeTTL: 5 * time.Minute, CookieSecure: true, MailLog: true,
-		InviteTTL: 24 * time.Hour, BaseURL: "https://soporte.example"}
+		InviteTTL: 24 * time.Hour, BaseURL: "https://soporte.example",
+		LogFormat: "text", LogLevel: slog.LevelDebug}
 	if cfg != want {
 		t.Fatalf("got %+v, want %+v", cfg, want)
 	}
@@ -50,6 +57,8 @@ func TestLoadInvalid(t *testing.T) {
 		"TICKETFLOW_RESET_CODE_TTL": "-1m",
 		"TICKETFLOW_COOKIE_SECURE":  "quizá",
 		"TICKETFLOW_INVITE_TTL":     "0s",
+		"TICKETFLOW_LOG_FORMAT":     "xml",
+		"TICKETFLOW_LOG_LEVEL":      "ruidoso",
 		"TICKETFLOW_BASE_URL":       "javascript:alert(1)",
 		"TICKETFLOW_ADDR":           "sin-puerto",
 	} {

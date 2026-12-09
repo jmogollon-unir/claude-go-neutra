@@ -80,7 +80,11 @@ func (h *Handler) ticketExport(ctx context.Context, actor models.User, values ur
 		return download{}, err
 	}
 	now := time.Now().UTC()
-	return render(export.Tickets(tickets, now), format, filename, "tickets-"+now.Format(time.DateOnly))
+	d, err := render(export.Tickets(tickets, now), format, filename, "tickets-"+now.Format(time.DateOnly))
+	if err != nil {
+		return download{}, err
+	}
+	return d, h.recordExport(ctx, actor, models.ActionExportTickets, d, rest, len(tickets))
 }
 
 func (h *Handler) monthlyReport(ctx context.Context, actor models.User, values url.Values) (models.MonthlyReport, error) {
@@ -124,7 +128,24 @@ func (h *Handler) monthlyExport(ctx context.Context, actor models.User, values u
 	if err != nil {
 		return download{}, err
 	}
-	return render(export.Monthly(report, time.Now()), format, filename, "resumen-"+report.Month)
+	d, err := render(export.Monthly(report, time.Now()), format, filename, "resumen-"+report.Month)
+	if err != nil {
+		return download{}, err
+	}
+	rest.Set("month", report.Month)
+	return d, h.recordExport(ctx, actor, models.ActionExportMonthly, d, rest, len(report.Rows))
+}
+
+func (h *Handler) recordExport(ctx context.Context, actor models.User, action models.Action,
+	d download, criteria url.Values, rows int) error {
+	filters := map[string]string{}
+	for name := range criteria {
+		if v := criteria.Get(name); v != "" {
+			filters[name] = v
+		}
+	}
+	return h.audit.RecordExport(ctx, actor, action, map[string]any{
+		"format": d.format, "filename": d.name, "filters": filters, "rows": rows})
 }
 
 func (h *Handler) sendDownload(w http.ResponseWriter, d download) {

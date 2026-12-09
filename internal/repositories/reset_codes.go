@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"time"
+
+	"ticketflow/internal/models"
 )
 
 // ResetCodes gestiona los códigos de recuperación de contraseña.
@@ -15,22 +17,24 @@ func NewResetCodes(db *sql.DB) *ResetCodes { return &ResetCodes{db: db} }
 
 // Replace guarda un código para el usuario e invalida el anterior. Devuelve
 // ErrNotFound si el usuario ya no tiene acceso.
-func (r *ResetCodes) Replace(ctx context.Context, userID int64, codeHash []byte, expiresAt time.Time) error {
-	res, err := r.db.ExecContext(ctx,
-		`INSERT INTO password_reset_codes (user_id, code_hash, attempts, expires_at)
-		 SELECT u.id, ?, 0, ? FROM users u WHERE u.id = ? AND `+canSignIn+`
-		 ON CONFLICT (user_id) DO UPDATE SET
-		     code_hash = excluded.code_hash, attempts = 0, expires_at = excluded.expires_at`,
-		codeHash, toMillis(expiresAt), userID)
-	if err != nil {
-		return fmt.Errorf("guardar código de recuperación: %w", err)
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return fmt.Errorf("guardar código de recuperación: %w", err)
-	} else if n == 0 {
-		return ErrNotFound
-	}
-	return nil
+func (r *ResetCodes) Replace(ctx context.Context, userID int64, codeHash []byte, expiresAt, now time.Time) error {
+	return inTx(ctx, r.db, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			`INSERT INTO password_reset_codes (user_id, code_hash, attempts, expires_at)
+			 SELECT u.id, ?, 0, ? FROM users u WHERE u.id = ? AND `+canSignIn+`
+			 ON CONFLICT (user_id) DO UPDATE SET
+			     code_hash = excluded.code_hash, attempts = 0, expires_at = excluded.expires_at`,
+			codeHash, toMillis(expiresAt), userID)
+		if err != nil {
+			return fmt.Errorf("guardar código de recuperación: %w", err)
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return fmt.Errorf("guardar código de recuperación: %w", err)
+		} else if n == 0 {
+			return ErrNotFound
+		}
+		return auditOwnAccount(ctx, tx, userID, models.ActionPasswordResetRequested, now)
+	})
 }
 
 // Consume canjea el código y, en la misma transacción, cambia la contraseña y
@@ -69,6 +73,9 @@ func (r *ResetCodes) Consume(ctx context.Context, userID int64, codeHash []byte,
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
 		return false, fmt.Errorf("cerrar sesiones: %w", err)
+	}
+	if err := auditOwnAccount(ctx, tx, userID, models.ActionPasswordReset, now); err != nil {
+		return false, err
 	}
 	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("consumir código: %w", err)

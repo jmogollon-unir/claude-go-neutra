@@ -38,13 +38,15 @@ const (
 type Tickets struct {
 	repo      *repositories.Tickets
 	users     *repositories.Users
+	notifier  *Notifications
 	now       func() time.Time
 	maxExport int
 }
 
 // NewTickets crea el servicio.
-func NewTickets(repo *repositories.Tickets, users *repositories.Users, now func() time.Time) *Tickets {
-	return &Tickets{repo: repo, users: users, now: now, maxExport: MaxExportRows}
+func NewTickets(repo *repositories.Tickets, users *repositories.Users, notifier *Notifications,
+	now func() time.Time) *Tickets {
+	return &Tickets{repo: repo, users: users, notifier: notifier, now: now, maxExport: MaxExportRows}
 }
 
 func (s *Tickets) timestamp() time.Time { return s.now().UTC().Truncate(time.Millisecond) }
@@ -192,7 +194,7 @@ func (s *Tickets) Update(ctx context.Context, actor models.User, id int64, c Tic
 	if c.empty() {
 		return models.Ticket{}, &ValidationError{Fields: map[string]string{"body": "Indica al menos un campo."}}
 	}
-	t, err := s.repo.Update(ctx, actor.ID, id,
+	t, pending, err := s.repo.Update(ctx, actor.ID, id,
 		func(actor models.User, t *models.Ticket, user repositories.UserLookup) error {
 			if !actor.CanSeeTicket(*t) {
 				return ErrNotFound
@@ -249,8 +251,12 @@ func (s *Tickets) Update(ctx context.Context, actor models.User, id int64, c Tic
 			}
 			t.UpdatedAt = s.timestamp()
 			return nil
-		})
-	return t, fromRepository(err)
+		}, ticketNotifications(s.timestamp()))
+	if err != nil {
+		return models.Ticket{}, fromRepository(err)
+	}
+	s.notifier.Deliver(ctx, pending)
+	return t, nil
 }
 
 // assign valida que el nuevo asignado sea un agente activo de la organización.
@@ -274,7 +280,7 @@ func assign(t *models.Ticket, id *int64, user repositories.UserLookup) error {
 
 // Delete elimina un ticket. Reservado a los administradores.
 func (s *Tickets) Delete(ctx context.Context, actor models.User, id int64) error {
-	return fromRepository(s.repo.Delete(ctx, actor.ID, id, func(actor models.User, t models.Ticket) error {
+	return fromRepository(s.repo.Delete(ctx, actor.ID, id, s.timestamp(), func(actor models.User, t models.Ticket) error {
 		if !actor.CanSeeTicket(t) {
 			return ErrNotFound
 		}
@@ -370,20 +376,9 @@ func (q *TicketQuery) normalizeSort(fields map[string]string) {
 
 // List busca, filtra, ordena y pagina los tickets visibles para el actor.
 func (s *Tickets) List(ctx context.Context, actor models.User, q TicketQuery) (TicketPage, error) {
-	if q.Page == 0 {
-		q.Page = 1
-	}
-	if q.PerPage == 0 {
-		q.PerPage = DefaultPerPage
-	}
 	fields := map[string]string{}
 	q.normalizeSort(fields)
-	if q.Page < 1 || q.Page > maxPage {
-		fields["page"] = fmt.Sprintf("Debe estar entre 1 y %d.", maxPage)
-	}
-	if q.PerPage < 1 || q.PerPage > MaxPerPage {
-		fields["per_page"] = fmt.Sprintf("Debe estar entre 1 y %d.", MaxPerPage)
-	}
+	normalizePaging(&q.Page, &q.PerPage, fields)
 	if err := asError(fields); err != nil {
 		return TicketPage{}, err
 	}
@@ -399,7 +394,7 @@ func (s *Tickets) List(ctx context.Context, actor models.User, q TicketQuery) (T
 	if err != nil {
 		return TicketPage{}, err
 	}
-	page.TotalPages = (page.Total + q.PerPage - 1) / q.PerPage
+	page.TotalPages = totalPages(page.Total, q.PerPage)
 	return page, nil
 }
 

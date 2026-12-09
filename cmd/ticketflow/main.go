@@ -15,21 +15,24 @@ import (
 
 	"ticketflow/internal/app"
 	"ticketflow/internal/config"
+	"ticketflow/internal/logging"
 )
 
 func main() {
-	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := run(logger); err != nil {
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		logging.New(os.Stderr, logging.FormatJSON, slog.LevelInfo).Error("configuración no válida", "error", err)
+		os.Exit(1)
+	}
+	logger := logging.New(os.Stderr, cfg.LogFormat, cfg.LogLevel)
+	slog.SetDefault(logger) // También los mensajes de net/http salen estructurados.
+	if err := run(cfg, logger); err != nil {
 		logger.Error("TicketFlow se ha detenido", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(logger *slog.Logger) error {
-	cfg, err := config.Load(os.Getenv)
-	if err != nil {
-		return fmt.Errorf("configuración: %w", err)
-	}
+func run(cfg config.Config, logger *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -50,6 +53,7 @@ func run(logger *slog.Logger) error {
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       time.Minute,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 
 	serveErr := make(chan error, 1)
