@@ -76,20 +76,43 @@ func (s Status) Label() string {
 
 // Ticket es una incidencia de soporte de una organización.
 type Ticket struct {
-	ID             int64     `json:"id"`
-	OrganizationID int64     `json:"organization_id"`
-	Title          string    `json:"title"`
-	Description    string    `json:"description"`
-	Priority       Priority  `json:"priority"`
-	Status         Status    `json:"status"`
-	Category       string    `json:"category"`
-	Tags           []string  `json:"tags"`
-	CreatorID      int64     `json:"creator_id"`
-	CreatorName    string    `json:"creator_name"`
-	AssigneeID     *int64    `json:"assignee_id"`
-	AssigneeName   string    `json:"assignee_name,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	ID             int64 `json:"id"`
+	OrganizationID int64 `json:"organization_id"`
+	// OrganizationName solo se rellena al leer.
+	OrganizationName string    `json:"organization_name"`
+	Title            string    `json:"title"`
+	Description      string    `json:"description"`
+	Priority         Priority  `json:"priority"`
+	Status           Status    `json:"status"`
+	Category         string    `json:"category"`
+	Tags             []string  `json:"tags"`
+	CreatorID        int64     `json:"creator_id"`
+	CreatorName      string    `json:"creator_name"`
+	AssigneeID       *int64    `json:"assignee_id"`
+	AssigneeName     string    `json:"assignee_name,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
+	// ClosedAt solo tiene valor mientras el estado es cerrado.
+	ClosedAt *time.Time `json:"closed_at"`
+}
+
+// MonthlyRow resume la actividad de un agente en un mes.
+type MonthlyRow struct {
+	OrganizationID   int64  `json:"organization_id"`
+	OrganizationName string `json:"organization_name"`
+	// AgentID es nil en la fila de tickets sin asignar.
+	AgentID   *int64 `json:"agent_id"`
+	AgentName string `json:"agent_name"`
+	Opened    int    `json:"opened"`
+	Closed    int    `json:"closed"`
+}
+
+// MonthlyReport es el resumen mensual de tickets abiertos y cerrados por agente.
+type MonthlyReport struct {
+	Month       string       `json:"month"` // AAAA-MM, en UTC.
+	Rows        []MonthlyRow `json:"rows"`
+	TotalOpened int          `json:"total_opened"`
+	TotalClosed int          `json:"total_closed"`
 }
 
 // IsStaff indica si el usuario atiende tickets (no es un cliente).

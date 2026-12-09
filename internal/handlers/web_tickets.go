@@ -3,7 +3,9 @@ package handlers
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -52,12 +54,8 @@ func (h *Handler) agentOptions(ctx context.Context, actor models.User, orgIDs ..
 	return options, nil
 }
 
-func (h *Handler) webTickets(w http.ResponseWriter, r *http.Request) {
-	actor, ok := h.webUser(w, r)
-	if !ok {
-		return
-	}
-	values := r.URL.Query()
+// ticketControls prepara los desplegables y valores del formulario de filtros.
+func (h *Handler) ticketControls(ctx context.Context, actor models.User, values url.Values) (templates.Page, error) {
 	list := &templates.TicketList{
 		Filters: map[string]string{}, Statuses: models.Statuses, Priorities: models.Priorities,
 		SortOptions: sortOptions,
@@ -68,9 +66,8 @@ func (h *Handler) webTickets(w http.ResponseWriter, r *http.Request) {
 	page := templates.Page{Title: "Tickets", User: &actor, Wide: true, List: list}
 
 	var err error
-	if page.Organizations, err = h.organizationsFor(r.Context(), actor); err != nil {
-		h.webError(w, r, actor, err)
-		return
+	if page.Organizations, err = h.organizationsFor(ctx, actor); err != nil {
+		return page, err
 	}
 	if actor.IsStaff() {
 		var orgIDs []int64
@@ -80,10 +77,30 @@ func (h *Handler) webTickets(w http.ResponseWriter, r *http.Request) {
 		for _, o := range page.Organizations {
 			orgIDs = append(orgIDs, o.ID)
 		}
-		if list.Agents, err = h.agentOptions(r.Context(), actor, orgIDs...); err != nil {
-			h.webError(w, r, actor, err)
-			return
-		}
+		list.Agents, err = h.agentOptions(ctx, actor, orgIDs...)
+	}
+	return page, err
+}
+
+func (h *Handler) webTickets(w http.ResponseWriter, r *http.Request) {
+	actor, ok := h.webUser(w, r)
+	if !ok {
+		return
+	}
+	values := r.URL.Query()
+	page, err := h.ticketControls(r.Context(), actor, values)
+	if err != nil {
+		h.webError(w, r, actor, err)
+		return
+	}
+	list := page.List
+	// El enlace de exportación conserva los criterios, no la paginación.
+	criteria := maps.Clone(values)
+	criteria.Del("page")
+	criteria.Del("per_page")
+	list.ExportURL = "/app/export"
+	if len(criteria) > 0 {
+		list.ExportURL += "?" + criteria.Encode()
 	}
 
 	status := http.StatusOK

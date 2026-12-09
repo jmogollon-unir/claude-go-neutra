@@ -113,6 +113,10 @@ func (l Loader) loadTicket(ctx context.Context, f ticketFixture) error {
 		Priority: f.Priority, Status: f.Status, Category: f.Category, Tags: f.Tags,
 		CreatorID: creator.ID, CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt,
 	}
+	if f.Status == models.StatusClosed {
+		// En los datos de prueba el cierre es la última modificación.
+		t.ClosedAt = &t.UpdatedAt
+	}
 	if f.Assignee != nil {
 		agent, err := l.member(ctx, *f.Assignee, f.OrganizationID)
 		if err != nil {

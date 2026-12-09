@@ -36,14 +36,15 @@ const (
 
 // Tickets implementa las reglas de gestión de tickets.
 type Tickets struct {
-	repo  *repositories.Tickets
-	users *repositories.Users
-	now   func() time.Time
+	repo      *repositories.Tickets
+	users     *repositories.Users
+	now       func() time.Time
+	maxExport int
 }
 
 // NewTickets crea el servicio.
 func NewTickets(repo *repositories.Tickets, users *repositories.Users, now func() time.Time) *Tickets {
-	return &Tickets{repo: repo, users: users, now: now}
+	return &Tickets{repo: repo, users: users, now: now, maxExport: MaxExportRows}
 }
 
 func (s *Tickets) timestamp() time.Time { return s.now().UTC().Truncate(time.Millisecond) }
@@ -232,6 +233,13 @@ func (s *Tickets) Update(ctx context.Context, actor models.User, id int64, c Tic
 					return &ValidationError{Fields: map[string]string{
 						"status": "El estado debe ser open, in_progress, on_hold, resolved o closed."}}
 				}
+				switch {
+				case *c.Status != models.StatusClosed:
+					t.ClosedAt = nil
+				case t.Status != models.StatusClosed:
+					at := s.timestamp()
+					t.ClosedAt = &at
+				}
 				t.Status = *c.Status
 			}
 			if c.Assignee != nil {
@@ -344,14 +352,24 @@ func (q TicketQuery) filter(actor models.User) (f repositories.TicketFilter, vis
 	return f, true, nil
 }
 
-// List busca, filtra, ordena y pagina los tickets visibles para el actor.
-func (s *Tickets) List(ctx context.Context, actor models.User, q TicketQuery) (TicketPage, error) {
+// normalizeSort aplica la ordenación por defecto y valida la indicada.
+func (q *TicketQuery) normalizeSort(fields map[string]string) {
 	if q.Sort == "" {
 		q.Sort = "created_at"
 	}
 	if q.Dir == "" {
 		q.Dir = "desc"
 	}
+	if !repositories.IsSortField(q.Sort) {
+		fields["sort"] = "Campos admitidos: " + strings.Join(repositories.SortFields(), ", ") + "."
+	}
+	if q.Dir != "asc" && q.Dir != "desc" {
+		fields["dir"] = "Debe ser asc o desc."
+	}
+}
+
+// List busca, filtra, ordena y pagina los tickets visibles para el actor.
+func (s *Tickets) List(ctx context.Context, actor models.User, q TicketQuery) (TicketPage, error) {
 	if q.Page == 0 {
 		q.Page = 1
 	}
@@ -359,12 +377,7 @@ func (s *Tickets) List(ctx context.Context, actor models.User, q TicketQuery) (T
 		q.PerPage = DefaultPerPage
 	}
 	fields := map[string]string{}
-	if !repositories.IsSortField(q.Sort) {
-		fields["sort"] = "Campos admitidos: " + strings.Join(repositories.SortFields(), ", ") + "."
-	}
-	if q.Dir != "asc" && q.Dir != "desc" {
-		fields["dir"] = "Debe ser asc o desc."
-	}
+	q.normalizeSort(fields)
 	if q.Page < 1 || q.Page > maxPage {
 		fields["page"] = fmt.Sprintf("Debe estar entre 1 y %d.", maxPage)
 	}

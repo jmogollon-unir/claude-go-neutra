@@ -1,0 +1,47 @@
+{{define "content"}}
+{{$e := .Export}}
+{{range $name, $message := .Fields}}<p class="error">{{$name}}: {{$message}}</p>{{end}}
+
+<h2>Tickets</h2>
+<p>El CSV incluye todos los datos; el PDF, un resumen; el ZIP, ambos. Solo se exportan los tickets que puedes ver.</p>
+<form method="get" action="/app/export/tickets" class="filters">
+  {{template "ticketFilters" .}}
+  <label>Formato
+    <select name="format">
+      <option value="csv"{{if eq $e.Format "csv"}} selected{{end}}>CSV</option>
+      <option value="pdf"{{if eq $e.Format "pdf"}} selected{{end}}>PDF</option>
+      <option value="zip"{{if eq $e.Format "zip"}} selected{{end}}>ZIP (CSV y PDF)</option>
+    </select>
+  </label>
+  <label>Nombre del archivo (opcional)
+    <input name="filename" value="{{$e.Filename}}" maxlength="104">
+  </label>
+  <button type="submit">Exportar tickets</button>
+</form>
+
+<h2>Resumen mensual por agente</h2>
+<form method="get" action="/app/export/monthly" class="filters">
+  <label>Mes (UTC)
+    <input type="month" name="month" value="{{$e.Month}}" placeholder="AAAA-MM" required>
+  </label>
+  {{if .Organizations}}
+  <label>Organización
+    <select name="organization_id">
+      <option value="">Todas</option>
+      {{range .Organizations}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  {{end}}
+  <label>Formato
+    <select name="format">
+      <option value="csv"{{if eq $e.MonthlyFormat "csv"}} selected{{end}}>CSV</option>
+      <option value="pdf"{{if eq $e.MonthlyFormat "pdf"}} selected{{end}}>PDF</option>
+      <option value="zip"{{if eq $e.MonthlyFormat "zip"}} selected{{end}}>ZIP (CSV y PDF)</option>
+    </select>
+  </label>
+  <label>Nombre del archivo (opcional)
+    <input name="filename" value="{{$e.MonthlyFilename}}" maxlength="104">
+  </label>
+  <button type="submit">Exportar resumen</button>
+</form>
+{{end}}

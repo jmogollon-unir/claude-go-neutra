@@ -86,6 +86,31 @@ func (r *Users) ListByOrganization(ctx context.Context, organizationID int64) ([
 	return users, rows.Err()
 }
 
+// ActiveAgents devuelve, como filas sin actividad, los agentes activos de las
+// organizaciones activas; si organizationID no es nil, solo los de esa.
+func (r *Users) ActiveAgents(ctx context.Context, organizationID *int64) ([]models.MonthlyRow, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT o.id, o.name, u.id, u.name FROM users u JOIN organizations o ON o.id = u.organization_id
+		 WHERE u.role = 'agent' AND u.active = 1 AND o.active = 1 AND (?1 IS NULL OR o.id = ?1)`, organizationID)
+	if err != nil {
+		return nil, fmt.Errorf("listar agentes: %w", err)
+	}
+	defer rows.Close()
+	var out []models.MonthlyRow
+	for rows.Next() {
+		var (
+			row models.MonthlyRow
+			id  int64
+		)
+		if err := rows.Scan(&row.OrganizationID, &row.OrganizationName, &id, &row.AgentName); err != nil {
+			return nil, fmt.Errorf("listar agentes: %w", err)
+		}
+		row.AgentID = &id
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
 // SetRole cambia el rol de un miembro de la organización.
 func (r *Users) SetRole(ctx context.Context, actorID, organizationID, userID int64, role models.Role,
 	now time.Time) (models.User, error) {

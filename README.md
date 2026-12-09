@@ -7,6 +7,7 @@ Módulos implementados:
 1. **Autenticación y sesiones**: registro, inicio y cierre de sesión, usuario autenticado y recuperación de contraseña, en API y panel web.
 2. **Organizaciones, usuarios y roles**: alta, consulta y desactivación de organizaciones; invitación, cambio de rol, desactivación y reactivación de usuarios.
 3. **Gestión de tickets**: alta, consulta, edición, estado, asignación y borrado, con búsqueda, filtros, ordenación, paginación y recuento por estado.
+4. **Reportes y exportación**: tickets en CSV, PDF y ZIP, e informe mensual por agente.
 
 ## Requisitos y arranque
 
@@ -225,6 +226,55 @@ curl -s "http://127.0.0.1:8080/api/v1/tickets?q=impresora&status=open&sort=prior
 - El borrado es definitivo.
 - En la API gana la última escritura. El panel, en cambio, rechaza guardar si el ticket cambió desde que se abrió.
 
+## Reportes y exportación
+
+| Método y ruta (bajo `/api/v1`) | Parámetros | Respuesta |
+|---|---|---|
+| `GET /tickets/export` | `format`; opcionales `filename`, filtros del listado, `sort`, `dir` | Archivo |
+| `GET /reports/monthly` | opcionales `month`, `organization_id` | JSON |
+| `GET /reports/monthly/export` | `format`; opcionales `filename`, `month`, `organization_id` | Archivo |
+
+Todos exigen token. Los parámetros desconocidos, repetidos o no válidos devuelven 422.
+
+```sh
+curl -sOJ "http://127.0.0.1:8080/api/v1/tickets/export?format=zip&filename=abiertos&status=open" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+### Formatos
+
+| `format` | Contenido |
+|---|---|
+| `csv` | Todos los datos. UTF-8 con BOM (para Excel), separado por comas y con fin de línea CRLF |
+| `pdf` | Tickets: número, título, estado, prioridad y fecha de creación. Informe: la tabla mensual con totales |
+| `zip` | El CSV y el PDF anteriores. Los nombres internos son fijos (`tickets.*` o `resumen-AAAA-MM.*`) |
+
+- **Mismas reglas que el listado:** búsqueda, filtros, orden y visibilidad. No hay paginación: se exporta todo lo que cumple los criterios.
+- **Límite:** 5000 tickets. Si hay más, se devuelve 422 en vez de un archivo incompleto.
+- **Nombre de salida:** `filename` admite hasta 100 letras, cifras, espacios, puntos, guiones y guiones bajos, sin empezar por punto. La extensión se añade sola. Sin él se usa `tickets-AAAA-MM-DD` o `resumen-AAAA-MM`.
+- **Fórmulas en CSV:** las celdas que empiezan por `=`, `+`, `-`, `@`, tabulador o salto de línea llevan delante un apóstrofo para que la hoja de cálculo no las ejecute.
+- **Caracteres en PDF:** se usan las fuentes básicas (cp1252), que cubren el español. Emojis y alfabetos no latinos salen como `.`; el CSV los conserva.
+
+### Informe mensual por agente
+
+Para el mes `AAAA-MM` en UTC (por defecto, el actual):
+
+- **Abiertos:** tickets **creados** en el mes, sea cual sea su estado actual.
+- **Cerrados:** tickets en estado `closed` cuya fecha de cierre cae en el mes. `resolved` no cuenta como cerrado, y reabrir un ticket lo quita del recuento.
+- Ambos se atribuyen al **agente asignado ahora**, no al que lo estaba entonces. Los tickets sin agente van en la fila «Sin asignar».
+
+```json
+{"month": "2026-11", "total_opened": 3, "total_closed": 1,
+ "rows": [{"organization_id": 1, "organization_name": "Acme Logística",
+           "agent_id": 3, "agent_name": "Carlos Medina", "opened": 3, "closed": 1}]}
+```
+
+| Rol | Alcance de exportaciones e informe |
+|---|---|
+| `global_admin` | Todas las organizaciones |
+| `org_admin`, `agent` | Su organización; el informe incluye a los agentes activos aunque no tengan actividad |
+| `client` | Solo sus tickets; el informe muestra únicamente a los agentes que los atienden |
+
 ## Panel web
 
 | Ruta | Contenido |
@@ -239,6 +289,7 @@ curl -s "http://127.0.0.1:8080/api/v1/tickets?q=impresora&status=open&sort=prior
 | `/app/tickets` | Lista de tickets con búsqueda, filtros, orden y paginación |
 | `/app/tickets/new` | Alta de un ticket |
 | `/app/tickets/{id}` | Consulta y edición; el personal cambia además estado y agente |
+| `/app/export` | Exportación de tickets y del informe mensual, eligiendo formato y nombre |
 
 Para probar la recuperación o las invitaciones a mano, arranca con `TICKETFLOW_MAIL_LOG=true` y copia del log el código o el enlace.
 
@@ -269,6 +320,7 @@ internal/repositories/  SQL y esquema (schema.sql)
 internal/models/        entidades del dominio
 internal/templates/     plantillas HTML y CSS embebidos
 internal/mail/          interfaz de envío e implementación en memoria
+internal/export/        generación de CSV, PDF y ZIP
 internal/fixtures/      carga de los datos de prueba
 fixtures/               datos de prueba en JSON
 ```
@@ -282,8 +334,9 @@ El pool de `database/sql` se limita a **una conexión**, porque cada conexión a
 | Módulo | Motivo |
 |---|---|
 | `modernc.org/sqlite` | Driver de SQLite en Go puro: permite compilar sin CGO |
+| `codeberg.org/go-pdf/fpdf` | Generación de PDF en Go puro, con fuentes incluidas y sin dependencias adicionales. Es la continuación mantenida de `github.com/go-pdf/fpdf` |
 
-El resto de entradas de `go.mod` son dependencias indirectas del driver. Enrutado, plantillas, criptografía, protección CSRF y logs salen de la biblioteca estándar.
+El resto de entradas de `go.mod` son dependencias indirectas del driver. CSV, ZIP, enrutado, plantillas, criptografía, protección CSRF y logs salen de la biblioteca estándar.
 
 ## Pruebas
 

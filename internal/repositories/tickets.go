@@ -74,7 +74,7 @@ var accents = strings.NewReplacer("á", "a", "é", "e", "í", "i", "ó", "o", "�
 func fold(s string) string { return accents.Replace(strings.ToLower(s)) }
 
 const ticketSelect = `SELECT t.id, t.organization_id, t.title, t.description, t.priority, t.status, t.category,
-	` + tagsExpression + `, t.creator_id, c.name, t.assignee_id, a.name, t.created_at, t.updated_at
+	` + tagsExpression + `, t.creator_id, c.name, t.assignee_id, a.name, t.created_at, t.updated_at, t.closed_at, o.name
 	FROM tickets t
 	JOIN organizations o ON o.id = t.organization_id
 	JOIN users c ON c.id = t.creator_id
@@ -86,9 +86,11 @@ func scanTicket(row scanner) (models.Ticket, error) {
 		tags, assignee   sql.NullString
 		assigneeID       sql.Null[int64]
 		created, updated int64
+		closed           sql.Null[int64]
 	)
 	err := row.Scan(&t.ID, &t.OrganizationID, &t.Title, &t.Description, &t.Priority, &t.Status, &t.Category,
-		&tags, &t.CreatorID, &t.CreatorName, &assigneeID, &assignee, &created, &updated)
+		&tags, &t.CreatorID, &t.CreatorName, &assigneeID, &assignee, &created, &updated,
+		&closed, &t.OrganizationName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return models.Ticket{}, ErrNotFound
 	}
@@ -103,6 +105,10 @@ func scanTicket(row scanner) (models.Ticket, error) {
 		t.AssigneeID, t.AssigneeName = &assigneeID.V, assignee.String
 	}
 	t.CreatedAt, t.UpdatedAt = fromMillis(created), fromMillis(updated)
+	if closed.Valid {
+		at := fromMillis(closed.V)
+		t.ClosedAt = &at
+	}
 	return t, nil
 }
 
@@ -113,6 +119,53 @@ func ticketByID(ctx context.Context, q querier, id int64) (models.Ticket, error)
 // ByID busca un ticket sin aplicar visibilidad; es responsabilidad del servicio.
 func (r *Tickets) ByID(ctx context.Context, id int64) (models.Ticket, error) {
 	return ticketByID(ctx, r.db, id)
+}
+
+// nullMillis convierte una fecha opcional en su columna.
+func nullMillis(t *time.Time) sql.Null[int64] {
+	if t == nil {
+		return sql.Null[int64]{}
+	}
+	return sql.Null[int64]{V: toMillis(*t), Valid: true}
+}
+
+// Monthly cuenta por organización y agente los tickets del filtro creados y
+// cerrados en [from, before).
+func (r *Tickets) Monthly(ctx context.Context, f TicketFilter, from, before time.Time) ([]models.MonthlyRow, error) {
+	const opened = `(t.created_at >= ? AND t.created_at < ?)`
+	const closed = `(t.closed_at IS NOT NULL AND t.closed_at >= ? AND t.closed_at < ?)`
+	where, filterArgs := f.where()
+	start, end := toMillis(from), toMillis(before)
+	// Orden de los parámetros: dos sumas, el filtro y la condición de actividad.
+	args := append([]any{start, end, start, end}, filterArgs...)
+	args = append(args, start, end, start, end)
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT t.organization_id, o.name, t.assignee_id, a.name, SUM`+opened+`, SUM`+closed+`
+		 FROM tickets t
+		 JOIN organizations o ON o.id = t.organization_id
+		 LEFT JOIN users a ON a.id = t.assignee_id`+where+` AND (`+opened+` OR `+closed+`)
+		 GROUP BY t.organization_id, t.assignee_id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("informe mensual: %w", err)
+	}
+	defer rows.Close()
+	out := []models.MonthlyRow{}
+	for rows.Next() {
+		var (
+			row     models.MonthlyRow
+			agentID sql.Null[int64]
+			agent   sql.NullString
+		)
+		if err := rows.Scan(&row.OrganizationID, &row.OrganizationName, &agentID, &agent,
+			&row.Opened, &row.Closed); err != nil {
+			return nil, fmt.Errorf("informe mensual: %w", err)
+		}
+		if agentID.Valid {
+			row.AgentID, row.AgentName = &agentID.V, agent.String
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
 }
 
 // where construye la condición. Solo concatena fragmentos constantes.
@@ -229,10 +282,11 @@ func (r *Tickets) CountByStatus(ctx context.Context, f TicketFilter) (map[models
 func insertTicket(ctx context.Context, q querier, t *models.Ticket) error {
 	res, err := q.ExecContext(ctx,
 		`INSERT INTO tickets (organization_id, title, description, title_fold, description_fold, priority,
-		     status, category, creator_id, assignee_id, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		     status, category, creator_id, assignee_id, created_at, updated_at, closed_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		t.OrganizationID, t.Title, t.Description, fold(t.Title), fold(t.Description), t.Priority,
-		t.Status, t.Category, t.CreatorID, t.AssigneeID, toMillis(t.CreatedAt), toMillis(t.UpdatedAt))
+		t.Status, t.Category, t.CreatorID, t.AssigneeID, toMillis(t.CreatedAt), toMillis(t.UpdatedAt),
+		nullMillis(t.ClosedAt))
 	if err != nil {
 		return fmt.Errorf("crear ticket: %w", err)
 	}
@@ -322,9 +376,10 @@ func (r *Tickets) Update(ctx context.Context, actorID, id int64,
 		}
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE tickets SET title = ?, description = ?, title_fold = ?, description_fold = ?,
-			     priority = ?, status = ?, category = ?, assignee_id = ?, updated_at = ? WHERE id = ?`,
+			     priority = ?, status = ?, category = ?, assignee_id = ?, updated_at = ?, closed_at = ? WHERE id = ?`,
 			t.Title, t.Description, fold(t.Title), fold(t.Description),
-			t.Priority, t.Status, t.Category, t.AssigneeID, toMillis(t.UpdatedAt), id); err != nil {
+			t.Priority, t.Status, t.Category, t.AssigneeID, toMillis(t.UpdatedAt),
+			nullMillis(t.ClosedAt), id); err != nil {
 			return fmt.Errorf("actualizar ticket: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM ticket_tags WHERE ticket_id = ?`, id); err != nil {

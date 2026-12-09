@@ -35,6 +35,14 @@ type Page struct {
 	Wide          bool
 	List          *TicketList
 	Form          *TicketForm
+	Export        *ExportForm
+}
+
+// ExportForm son los valores de los formularios de exportación.
+type ExportForm struct {
+	Format, Filename               string
+	MonthlyFormat, MonthlyFilename string
+	Month                          string
 }
 
 // Option es una opción de un desplegable.
@@ -52,6 +60,7 @@ type TicketList struct {
 	Total            int
 	Page, TotalPages int
 	PrevURL, NextURL string
+	ExportURL        string
 }
 
 // TicketForm son los datos del alta y la edición de un ticket.
@@ -75,12 +84,12 @@ type TicketForm struct {
 
 var pages = parse("home.html", "register.html", "login.html", "forgot.html", "reset.html",
 	"users.html", "accept.html", "error.html",
-	"tickets.html", "ticket_form.html")
+	"tickets.html", "ticket_form.html", "export.html")
 
 func parse(names ...string) map[string]*template.Template {
 	m := make(map[string]*template.Template, len(names))
 	for _, n := range names {
-		m[n] = template.Must(template.ParseFS(files, "layout.html", n))
+		m[n] = template.Must(template.ParseFS(files, "layout.html", "filters.html", n))
 	}
 	return m
 }

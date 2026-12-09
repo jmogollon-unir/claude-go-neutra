@@ -1,0 +1,58 @@
+{{define "ticketFilters"}}
+{{$f := .List.Filters}}
+  <label>Texto
+    <input type="search" name="q" value="{{$f.q}}" maxlength="200">
+  </label>
+  <label>Estado
+    <select name="status">
+      <option value="">Todos</option>
+      {{range .List.Statuses}}<option value="{{.}}"{{if eq (print .) $f.status}} selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
+  </label>
+  <label>Prioridad
+    <select name="priority">
+      <option value="">Todas</option>
+      {{range .List.Priorities}}<option value="{{.}}"{{if eq (print .) $f.priority}} selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
+  </label>
+  <label>Categoría
+    <input name="category" value="{{$f.category}}">
+  </label>
+  <label>Etiqueta
+    <input name="tag" value="{{$f.tag}}">
+  </label>
+  {{if .User.IsStaff}}
+  <label>Agente
+    <select name="assignee">
+      <option value="">Todos</option>
+      <option value="none"{{if eq $f.assignee "none"}} selected{{end}}>Sin asignar</option>
+      {{range .List.Agents}}<option value="{{.Value}}"{{if eq .Value $f.assignee}} selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
+  </label>
+  {{end}}
+  {{if .Organizations}}
+  <label>Organización
+    <select name="organization_id">
+      <option value="">Todas</option>
+      {{range .Organizations}}<option value="{{.ID}}"{{if eq (print .ID) $f.organization_id}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  {{end}}
+  <label>Creado desde (UTC)
+    <input type="date" name="created_from" value="{{$f.created_from}}">
+  </label>
+  <label>Creado hasta (UTC)
+    <input type="date" name="created_to" value="{{$f.created_to}}">
+  </label>
+  <label>Ordenar por
+    <select name="sort">
+      {{range .List.SortOptions}}<option value="{{.Value}}"{{if eq .Value $f.sort}} selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
+  </label>
+  <label>Sentido
+    <select name="dir">
+      <option value="desc">Descendente</option>
+      <option value="asc"{{if eq $f.dir "asc"}} selected{{end}}>Ascendente</option>
+    </select>
+  </label>
+{{end}}
