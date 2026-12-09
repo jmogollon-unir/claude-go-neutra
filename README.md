@@ -10,11 +10,26 @@ Módulos implementados:
 4. **Reportes y exportación**: tickets en CSV, PDF y ZIP, e informe mensual por agente.
 5. **Auditoría, logs y notificaciones**: registro de acciones, log estructurado y avisos por correo.
 
-## Requisitos y arranque
+## Requisitos
 
-Solo hace falta Go 1.27.5. No se usa CGO ni ningún servicio externo.
+- Go 1.27.5 o posterior de la serie 1.27.
+- Conexión a Internet la primera vez, para descargar las dependencias.
+- Nada más: no hace falta compilador de C, base de datos ni ningún servicio externo.
+
+## Instalación
+
+Desde una copia del repositorio:
 
 ```sh
+go mod download                                     # descarga las dependencias
+go mod verify                                       # comprueba su integridad
+CGO_ENABLED=0 go build -o ticketflow ./cmd/ticketflow
+```
+
+## Ejecución
+
+```sh
+./ticketflow                                        # o, sin compilar antes:
 CGO_ENABLED=0 go run ./cmd/ticketflow
 ```
 
@@ -22,7 +37,21 @@ El panel queda en <http://127.0.0.1:8080/app/> y la API en `http://127.0.0.1:808
 
 La base de datos vive en memoria: se crea y se carga desde `fixtures/` en cada arranque, y **todos los cambios se pierden al parar**.
 
-Hay que ejecutar el programa desde la raíz del repositorio o indicar `TICKETFLOW_FIXTURES_DIR`.
+Las plantillas y el CSS van dentro del binario, pero las fixtures no: ejecútalo desde la raíz del repositorio o indica su carpeta con `TICKETFLOW_FIXTURES_DIR`.
+
+## Pruebas
+
+```sh
+CGO_ENABLED=0 go test ./...                         # suite completa
+go vet ./...                                        # análisis estático
+go test -race ./...                                 # detector de carreras
+go test -coverpkg=./internal/... -coverprofile=cover.out ./...
+go tool cover -func=cover.out                       # cobertura, contando las de integración
+```
+
+En Linux y Windows, el detector de carreras (`-race`) necesita `CGO_ENABLED=1` y un compilador de C.
+
+Cada prueba usa su propia base en memoria, sin abrir puertos fijos ni depender de la red. Las del servicio controlan el reloj para verificar las caducidades y todas usan un coste de PBKDF2 reducido para ser rápidas. `internal/app/integration_test.go` recorre los cinco módulos seguidos.
 
 ## Configuración
 
@@ -53,74 +82,146 @@ Hay que ejecutar el programa desde la raíz del repositorio o indicar `TICKETFLO
 | `agente@globex.example` | `Demo-Agente-2026` | `agent` | Globex Salud |
 | `cliente@globex.example` | `Demo-Cliente-2026` | `client` | Globex Salud |
 
-## API
+## Lista de endpoints
 
-Los cuerpos son JSON (`Content-Type: application/json`, máximo 64 KiB, sin campos desconocidos). Las rutas protegidas exigen `Authorization: Bearer <token>`.
+### Convenciones de la API
 
-| Método y ruta (bajo `/api/v1`) | Cuerpo | Éxito | Errores propios |
+- Base: `/api/v1`. Las rutas marcadas como públicas no exigen nada; el resto, `Authorization: Bearer <token>`.
+- Cuerpos en JSON (`Content-Type: application/json`), máximo 64 KiB y sin campos desconocidos.
+- «Global» es `global_admin`; «admin. org.», el `org_admin` de la organización afectada; «personal», global, administrador o agente.
+
+### Autenticación
+
+| Método y ruta | Acceso | Cuerpo | Éxito |
 |---|---|---|---|
-| `POST /auth/register` | `email`, `name`, `password` | 201, usuario | 409 `email_taken`, 422 `validation_error` |
-| `POST /auth/login` | `email`, `password` | 200, token | 401 `invalid_credentials` |
-| `POST /auth/logout` (protegida) | — | 204 | 401 `unauthenticated` |
-| `GET /auth/me` (protegida) | — | 200, usuario | 401 `unauthenticated` |
-| `POST /auth/password/forgot` | `email` | 202 | 422 `validation_error` |
-| `POST /auth/password/reset` | `email`, `code`, `password` | 204 | 400 `invalid_code`, 422 `validation_error` |
+| `POST /api/v1/auth/register` | pública | `email`, `name`, `password` | 201, usuario |
+| `POST /api/v1/auth/login` | pública | `email`, `password` | 200, token |
+| `POST /api/v1/auth/logout` | autenticado | — | 204 |
+| `GET /api/v1/auth/me` | autenticado | — | 200, usuario |
+| `POST /api/v1/auth/password/forgot` | pública | `email` | 202 |
+| `POST /api/v1/auth/password/reset` | pública | `email`, `code`, `password` | 204 |
 
-Las operaciones con cuerpo pueden responder además 400 `invalid_json`, 413 `body_too_large` o 415 `unsupported_media_type`. Las rutas o métodos inexistentes devuelven el 404 o 405 en texto plano de `net/http`.
+### Organizaciones y usuarios
 
-Formato de error:
+| Método y ruta | Acceso | Cuerpo | Éxito |
+|---|---|---|---|
+| `GET /api/v1/organizations` | global | — | 200, `{"organizations": [...]}` |
+| `POST /api/v1/organizations` | global | `name` | 201, organización |
+| `GET /api/v1/organizations/{orgID}` | global | — | 200, organización |
+| `POST /api/v1/organizations/{orgID}/deactivate` | global | — | 200, organización |
+| `GET /api/v1/organizations/{orgID}/users` | global, admin. org. | — | 200, `{"users": [...]}` |
+| `POST /api/v1/organizations/{orgID}/invitations` | global, admin. org. | `email`, `role` | 201, invitación (sin token) |
+| `POST /api/v1/invitations/accept` | pública | `token`, `name`, `password` | 201, usuario |
+| `PUT /api/v1/organizations/{orgID}/users/{userID}/role` | global, admin. org. | `role` | 200, usuario |
+| `POST /api/v1/organizations/{orgID}/users/{userID}/deactivate` | global, admin. org. | — | 200, usuario |
+| `POST /api/v1/organizations/{orgID}/users/{userID}/reactivate` | global, admin. org. | — | 200, usuario |
+
+### Tickets
+
+| Método y ruta | Acceso | Cuerpo o parámetros | Éxito |
+|---|---|---|---|
+| `GET /api/v1/tickets` | autenticado | filtros, `sort`, `dir`, `page`, `per_page` | 200, página de tickets |
+| `POST /api/v1/tickets` | autenticado | `title`, `description`, `category`; opcionales `priority`, `tags`, `organization_id` | 201, ticket |
+| `GET /api/v1/tickets/counts` | autenticado | filtros | 200, recuento por estado |
+| `GET /api/v1/tickets/{ticketID}` | autenticado | — | 200, ticket |
+| `PATCH /api/v1/tickets/{ticketID}` | personal; cliente en los suyos no cerrados | alguno de `title`, `description`, `priority`, `category`, `tags` | 200, ticket |
+| `DELETE /api/v1/tickets/{ticketID}` | global, admin. org. | — | 204 |
+| `PUT /api/v1/tickets/{ticketID}/status` | personal | `status` | 200, ticket |
+| `PUT /api/v1/tickets/{ticketID}/assignee` | personal | `assignee_id` (número o `null`) | 200, ticket |
+
+### Reportes y exportación
+
+| Método y ruta | Acceso | Parámetros | Éxito |
+|---|---|---|---|
+| `GET /api/v1/tickets/export` | autenticado | `format`; opcionales `filename`, filtros, `sort`, `dir` | 200, archivo |
+| `GET /api/v1/reports/monthly` | autenticado | opcionales `month`, `organization_id` | 200, informe |
+| `GET /api/v1/reports/monthly/export` | autenticado | `format`; opcionales `filename`, `month`, `organization_id` | 200, archivo |
+
+### Auditoría y notificaciones
+
+| Método y ruta | Acceso | Parámetros | Éxito |
+|---|---|---|---|
+| `GET /api/v1/audit` | global, admin. org. | filtros de auditoría, `page`, `per_page` | 200, página de entradas |
+| `GET /api/v1/notifications` | autenticado (las propias) | `page`, `per_page` | 200, página de notificaciones |
+
+### Panel web
+
+Usa una cookie de sesión. Sin ella, las páginas privadas redirigen a `/app/login`.
+
+| Método y ruta | Contenido |
+|---|---|
+| `GET /` | Redirige a `/app/` |
+| `GET /app`, `GET /app/` | Datos del usuario autenticado |
+| `GET`, `POST /app/register` | Registro |
+| `GET`, `POST /app/login` | Inicio de sesión |
+| `POST /app/logout` | Cierre de sesión |
+| `GET`, `POST /app/forgot` | Solicitud del código de recuperación |
+| `GET`, `POST /app/reset` | Canje del código y nueva contraseña |
+| `GET /app/users` | Lista de usuarios y formulario de invitación (administradores) |
+| `POST /app/users/invite` | Envío de la invitación (administradores) |
+| `GET`, `POST /app/invitations/accept` | Aceptación de una invitación desde el enlace del correo |
+| `GET /app/tickets` | Lista de tickets con búsqueda, filtros, orden y paginación |
+| `POST /app/tickets` | Alta de un ticket |
+| `GET /app/tickets/new` | Formulario de alta |
+| `GET`, `POST /app/tickets/{ticketID}` | Consulta y edición; el personal cambia además estado y agente |
+| `GET /app/export` | Formularios de exportación, con formato y nombre |
+| `GET /app/export/tickets` | Descarga de la exportación de tickets |
+| `GET /app/export/monthly` | Descarga del resumen mensual |
+| `GET /app/audit` | Registro de auditoría con filtros (administradores) |
+| `GET /app/static/` | Hoja de estilos |
+
+En la gestión de usuarios, el panel permite listar e invitar. El borrado de tickets, el cambio de rol, la desactivación y la gestión de organizaciones están disponibles en la API.
+
+Para probar a mano la recuperación o las invitaciones, arranca con `TICKETFLOW_MAIL_LOG=true` y copia del log el código o el enlace.
+
+### Errores de la API
 
 ```json
 {"error": {"code": "validation_error", "message": "Revisa los campos indicados.",
            "fields": {"password": "La contraseña debe tener entre 8 y 128 caracteres."}}}
 ```
 
-Ejemplo:
-
-```sh
-curl -s http://127.0.0.1:8080/api/v1/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"agente@acme.example","password":"Demo-Agente-2026"}'
-```
-
-```json
-{"access_token": "…", "token_type": "Bearer", "expires_at": "…", "user": {"id": 3, "role": "agent", "…": "…"}}
-```
-
-### Organizaciones y usuarios
-
-Todas las rutas están protegidas salvo la de aceptar una invitación.
-
-| Método y ruta (bajo `/api/v1`) | Quién | Cuerpo | Éxito |
-|---|---|---|---|
-| `GET /organizations` | global | — | 200, `{"organizations": [...]}` |
-| `POST /organizations` | global | `name` | 201, organización |
-| `GET /organizations/{orgID}` | global | — | 200, organización |
-| `POST /organizations/{orgID}/deactivate` | global | — | 200, organización |
-| `GET /organizations/{orgID}/users` | global, admin. de la org. | — | 200, `{"users": [...]}` |
-| `POST /organizations/{orgID}/invitations` | global, admin. de la org. | `email`, `role` | 201, invitación (sin token) |
-| `POST /invitations/accept` | pública | `token`, `name`, `password` | 201, usuario |
-| `PUT /organizations/{orgID}/users/{userID}/role` | global, admin. de la org. | `role` | 200, usuario |
-| `POST /organizations/{orgID}/users/{userID}/deactivate` | global, admin. de la org. | — | 200, usuario |
-| `POST /organizations/{orgID}/users/{userID}/reactivate` | global, admin. de la org. | — | 200, usuario |
-
 | Estado | Código | Cuándo |
 |---|---|---|
+| 400 | `invalid_json` | El cuerpo no es un JSON válido para la operación |
+| 400 | `invalid_query` | Cadena de consulta mal formada |
+| 400 | `invalid_code` | Código de recuperación no válido o caducado |
 | 400 | `invalid_invitation` | Invitación inexistente, usada, sustituida o caducada |
+| 401 | `unauthenticated` | Falta el token o la sesión no es válida |
+| 401 | `invalid_credentials` | Correo o contraseña incorrectos |
 | 403 | `forbidden` | El rol o la organización del usuario no lo permiten |
-| 404 | `not_found` | La organización o el usuario no existen, o el usuario es de otra organización |
+| 404 | `not_found` | El recurso no existe o no es visible para el usuario |
+| 409 | `email_taken` | Registro con un correo ya usado |
+| 409 | `account_exists` | El correo invitado ya tiene una cuenta que no se puede incorporar |
 | 409 | `organization_exists` | Nombre repetido (sin distinguir mayúsculas ASCII) |
 | 409 | `organization_inactive` | Cambio sobre una organización desactivada |
-| 409 | `account_exists` | El correo invitado ya tiene una cuenta que no se puede incorporar |
 | 409 | `self_modification` | Intento de cambiar el propio rol o desactivarse |
-| 422 | `validation_error` | Datos no válidos, incluido un rol no asignable |
+| 409 | `ticket_closed` | Un cliente intenta editar un ticket cerrado |
+| 413 | `body_too_large` | Cuerpo de más de 64 KiB |
+| 415 | `unsupported_media_type` | El cuerpo no es `application/json` |
+| 422 | `validation_error` | Campos o parámetros no válidos; el detalle va en `fields` |
+| 500 | `internal_error` | Error inesperado; se detalla solo en el log |
 
-Ejemplo:
+Las rutas o métodos inexistentes devuelven el 404 o 405 en texto plano de `net/http`.
+
+### Ejemplos
 
 ```sh
+TOKEN=$(curl -s http://127.0.0.1:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"admin@acme.example","password":"Demo-OrgAdmin-2026"}' |
+  sed -E 's/.*"access_token":"([^"]+)".*/\1/')
+# El login responde {"access_token":"…","token_type":"Bearer","expires_at":"…","user":{…}}
+
+curl -s "http://127.0.0.1:8080/api/v1/tickets?q=impresora&status=open&sort=priority&dir=desc" \
+  -H "Authorization: Bearer $TOKEN"
+
 curl -s http://127.0.0.1:8080/api/v1/organizations/1/invitations \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"email":"nueva@acme.example","role":"agent"}'
+
+curl -sOJ "http://127.0.0.1:8080/api/v1/tickets/export?format=zip&filename=abiertos&status=open" \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
 ## Roles y permisos
@@ -148,23 +249,6 @@ curl -s http://127.0.0.1:8080/api/v1/organizations/1/invitations \
 - Una **organización** desactivada produce el mismo efecto en todos sus usuarios, anula sus invitaciones y no admite cambios. No hay operación para reactivarla.
 
 ## Tickets
-
-### Endpoints
-
-Todos exigen token.
-
-| Método y ruta (bajo `/api/v1`) | Cuerpo | Éxito |
-|---|---|---|
-| `POST /tickets` | `title`, `description`, `category`; opcionales `priority`, `tags`, `organization_id` | 201, ticket |
-| `GET /tickets` | — | 200, página de tickets |
-| `GET /tickets/counts` | — | 200, recuento por estado |
-| `GET /tickets/{id}` | — | 200, ticket |
-| `PATCH /tickets/{id}` | alguno de `title`, `description`, `priority`, `category`, `tags` | 200, ticket |
-| `PUT /tickets/{id}/status` | `status` | 200, ticket |
-| `PUT /tickets/{id}/assignee` | `assignee_id` (número, o `null` para desasignar) | 200, ticket |
-| `DELETE /tickets/{id}` | — | 204 |
-
-Errores propios: 404 `not_found` (no existe o no es visible), 403 `forbidden`, 409 `ticket_closed`, 409 `organization_inactive`, 422 `validation_error` y 400 `invalid_query`.
 
 ### Valores y límites
 
@@ -198,11 +282,6 @@ Los parámetros vacíos se ignoran. Los desconocidos, repetidos o no válidos de
 
 `GET /tickets/counts` admite los mismos filtros (no `sort`, `dir`, `page` ni `per_page`).
 
-```sh
-curl -s "http://127.0.0.1:8080/api/v1/tickets?q=impresora&status=open&sort=priority&dir=desc" \
-  -H "Authorization: Bearer $TOKEN"
-```
-
 ```json
 {"tickets": [{"id": 1, "title": "…", "…": "…"}], "page": 1, "per_page": 20, "total": 1, "total_pages": 1}
 ```
@@ -231,18 +310,7 @@ curl -s "http://127.0.0.1:8080/api/v1/tickets?q=impresora&status=open&sort=prior
 
 ## Reportes y exportación
 
-| Método y ruta (bajo `/api/v1`) | Parámetros | Respuesta |
-|---|---|---|
-| `GET /tickets/export` | `format`; opcionales `filename`, filtros del listado, `sort`, `dir` | Archivo |
-| `GET /reports/monthly` | opcionales `month`, `organization_id` | JSON |
-| `GET /reports/monthly/export` | `format`; opcionales `filename`, `month`, `organization_id` | Archivo |
-
-Todos exigen token. Los parámetros desconocidos, repetidos o no válidos devuelven 422.
-
-```sh
-curl -sOJ "http://127.0.0.1:8080/api/v1/tickets/export?format=zip&filename=abiertos&status=open" \
-  -H "Authorization: Bearer $TOKEN"
-```
+En la exportación y el informe, los parámetros desconocidos, repetidos o no válidos devuelven 422.
 
 ### Formatos
 
@@ -280,7 +348,7 @@ Para el mes `AAAA-MM` en UTC (por defecto, el actual):
 
 ## Auditoría
 
-`GET /api/v1/audit` y la página `/app/audit`, solo para administradores: el global ve todo y el de organización, lo relativo a la suya (incluido lo que haga en ella el administrador global).
+Se consulta en `GET /api/v1/audit` y en la página `/app/audit`, disponibles solo para administradores: el global ve todo y el de organización, lo relativo a la suya (incluido lo que haga en ella el administrador global).
 
 | Parámetro | Descripción |
 |---|---|
@@ -333,27 +401,6 @@ Salida estructurada con `log/slog` por la salida de error, en JSON por defecto. 
 - `GET /api/v1/notifications` (con `page` y `per_page`) lista las **propias**. El enlace de invitación nunca se incluye. Quien es invitado ve ese aviso en su lista después de aceptar, que es cuando demuestra que el correo es suyo.
 - Los correos se envían tras confirmar el cambio. Si el envío de un aviso de ticket falla, el cambio se conserva, se registra el error y la notificación queda con `delivered: false`; no hay reintentos. Si falla el de una invitación, la operación devuelve error y se puede repetir.
 
-## Panel web
-
-| Ruta | Contenido |
-|---|---|
-| `/app/register` | Registro |
-| `/app/login` | Inicio de sesión |
-| `/app/forgot` | Solicitud del código de recuperación |
-| `/app/reset` | Canje del código y nueva contraseña |
-| `/app/` | Datos del usuario autenticado y cierre de sesión |
-| `/app/users` | Lista de usuarios y formulario de invitación (el administrador global elige la organización) |
-| `/app/invitations/accept` | Aceptación de una invitación desde el enlace del correo |
-| `/app/tickets` | Lista de tickets con búsqueda, filtros, orden y paginación |
-| `/app/tickets/new` | Alta de un ticket |
-| `/app/tickets/{id}` | Consulta y edición; el personal cambia además estado y agente |
-| `/app/export` | Exportación de tickets y del informe mensual, eligiendo formato y nombre |
-| `/app/audit` | Registro de auditoría con filtros (solo administradores) |
-
-Para probar la recuperación o las invitaciones a mano, arranca con `TICKETFLOW_MAIL_LOG=true` y copia del log el código o el enlace.
-
-En la gestión de usuarios, el panel permite listar e invitar. El borrado de tickets, el cambio de rol, la desactivación y la gestión de organizaciones están disponibles en la API.
-
 ## Reglas de autenticación
 
 - El registro crea siempre un usuario `client` **sin organización**. Se incorpora a una mediante una invitación.
@@ -397,13 +444,3 @@ El pool de `database/sql` se limita a **una conexión**, porque cada conexión a
 | `codeberg.org/go-pdf/fpdf` | Generación de PDF en Go puro, con fuentes incluidas y sin dependencias adicionales. Es la continuación mantenida de `github.com/go-pdf/fpdf` |
 
 El resto de entradas de `go.mod` son dependencias indirectas del driver. CSV, ZIP, enrutado, plantillas, criptografía, protección CSRF y logs salen de la biblioteca estándar.
-
-## Pruebas
-
-```sh
-CGO_ENABLED=0 go test ./...
-go test -race ./...
-go test -coverpkg=./internal/... ./...   # cobertura contando las pruebas de integración
-```
-
-Cada prueba usa su propia base en memoria y las del servicio controlan el reloj para verificar las caducidades. Las pruebas usan un coste de PBKDF2 reducido para ser rápidas.
