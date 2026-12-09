@@ -164,7 +164,7 @@ func (a *Auth) RequestPasswordReset(ctx context.Context, email string) error {
 	if err := asError(fields); err != nil {
 		return err
 	}
-	u, err := a.cfg.Users.ByEmail(ctx, email)
+	u, err := a.cfg.Users.ActiveByEmail(ctx, email)
 	if errors.Is(err, repositories.ErrNotFound) {
 		return nil
 	}
@@ -173,7 +173,11 @@ func (a *Auth) RequestPasswordReset(ctx context.Context, email string) error {
 	}
 
 	code := newResetCode()
-	if err := a.cfg.ResetCodes.Replace(ctx, u.ID, digest(code), a.cfg.Now().Add(a.cfg.ResetCodeTTL)); err != nil {
+	err = a.cfg.ResetCodes.Replace(ctx, u.ID, digest(code), a.cfg.Now().Add(a.cfg.ResetCodeTTL))
+	if errors.Is(err, repositories.ErrNotFound) {
+		return nil // Desactivado entre la consulta y la escritura.
+	}
+	if err != nil {
 		return err
 	}
 	err = a.cfg.Mailer.Send(ctx, mail.Message{

@@ -20,7 +20,8 @@ import (
 func newServer(t *testing.T) (*App, *httptest.Server) {
 	t.Helper()
 	a, err := New(t.Context(), Options{
-		Config: config.Config{FixturesDir: "../../fixtures", TokenTTL: time.Hour, ResetCodeTTL: time.Minute},
+		Config: config.Config{FixturesDir: "../../fixtures", TokenTTL: time.Hour, ResetCodeTTL: time.Minute,
+			InviteTTL: time.Hour, BaseURL: "http://tickets.example"},
 		Logger: slog.New(slog.DiscardHandler), HashIterations: 10,
 	})
 	if err != nil {

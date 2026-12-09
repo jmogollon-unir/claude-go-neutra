@@ -51,6 +51,20 @@ func (h *Handler) serviceError(w http.ResponseWriter, r *http.Request, err error
 		h.writeError(w, http.StatusUnauthorized, "unauthenticated", "Sesión no válida o caducada.")
 	case errors.Is(err, services.ErrInvalidResetCode):
 		h.writeError(w, http.StatusBadRequest, "invalid_code", "Código no válido o caducado.")
+	case errors.Is(err, services.ErrForbidden):
+		h.writeError(w, http.StatusForbidden, "forbidden", "No tienes permiso para esta operación.")
+	case errors.Is(err, services.ErrNotFound):
+		h.writeError(w, http.StatusNotFound, "not_found", "Recurso no encontrado.")
+	case errors.Is(err, services.ErrOrganizationExists):
+		h.writeError(w, http.StatusConflict, "organization_exists", "Ya existe una organización con ese nombre.")
+	case errors.Is(err, services.ErrOrganizationInactive):
+		h.writeError(w, http.StatusConflict, "organization_inactive", "La organización está desactivada.")
+	case errors.Is(err, services.ErrAccountExists):
+		h.writeError(w, http.StatusConflict, "account_exists", "Ese correo ya pertenece a una cuenta.")
+	case errors.Is(err, services.ErrSelfModification):
+		h.writeError(w, http.StatusConflict, "self_modification", "No puedes cambiar tu propio rol ni desactivarte.")
+	case errors.Is(err, services.ErrInvalidInvitation):
+		h.writeError(w, http.StatusBadRequest, "invalid_invitation", "Invitación no válida o caducada.")
 	default:
 		h.logger.ErrorContext(r.Context(), "error interno", "method", r.Method, "path", r.URL.Path, "error", err)
 		h.writeError(w, http.StatusInternalServerError, "internal_error", "Se ha producido un error interno.")

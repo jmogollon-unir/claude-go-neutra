@@ -3,10 +3,15 @@ body { margin: 0; padding: 2rem 1rem; }
 main { max-width: 24rem; margin: 0 auto; }
 .brand { font-weight: 700; letter-spacing: .05em; margin: 0; opacity: .7; }
 form { display: flex; flex-direction: column; gap: .4rem; }
-input, button { font: inherit; padding: .5rem; }
+input, button, select { font: inherit; padding: .5rem; }
 button { margin-top: .8rem; cursor: pointer; }
 .error { color: #b3261e; margin: 0 0 .4rem; }
 .notice { border-left: 4px solid #2e7d32; padding: .4rem .8rem; }
+main.wide { max-width: 48rem; }
+nav { display: flex; gap: 1rem; margin-top: .5rem; }
+.table { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #8886; }
 dt { font-weight: 600; }
 dd { margin: 0 0 .6rem; }
 @media (prefers-color-scheme: dark) { .error { color: #f2b8b5; } }

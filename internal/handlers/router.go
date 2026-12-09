@@ -11,21 +11,26 @@ import (
 
 // Config reúne las dependencias de la capa HTTP.
 type Config struct {
-	Auth         *services.Auth
-	Logger       *slog.Logger
-	CookieSecure bool
+	Auth          *services.Auth
+	Organizations *services.Organizations
+	Members       *services.Members
+	Logger        *slog.Logger
+	CookieSecure  bool
 }
 
 // Handler atiende las peticiones HTTP.
 type Handler struct {
 	auth         *services.Auth
+	orgs         *services.Organizations
+	members      *services.Members
 	logger       *slog.Logger
 	cookieSecure bool
 }
 
 // New construye el enrutador completo de la aplicación.
 func New(cfg Config) http.Handler {
-	h := &Handler{auth: cfg.Auth, logger: cfg.Logger, cookieSecure: cfg.CookieSecure}
+	h := &Handler{auth: cfg.Auth, orgs: cfg.Organizations, members: cfg.Members,
+		logger: cfg.Logger, cookieSecure: cfg.CookieSecure}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("POST /api/v1/auth/register", h.apiRegister)
@@ -34,6 +39,19 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("GET /api/v1/auth/me", h.requireToken(h.apiMe))
 	mux.HandleFunc("POST /api/v1/auth/password/forgot", h.apiForgotPassword)
 	mux.HandleFunc("POST /api/v1/auth/password/reset", h.apiResetPassword)
+
+	mux.HandleFunc("GET /api/v1/organizations", h.requireToken(h.apiListOrganizations))
+	mux.HandleFunc("POST /api/v1/organizations", h.requireToken(h.apiCreateOrganization))
+	mux.HandleFunc("GET /api/v1/organizations/{orgID}", h.requireToken(h.apiGetOrganization))
+	mux.HandleFunc("POST /api/v1/organizations/{orgID}/deactivate", h.requireToken(h.apiDeactivateOrganization))
+
+	const users = "/api/v1/organizations/{orgID}/users"
+	mux.HandleFunc("GET "+users, h.requireToken(h.apiListUsers))
+	mux.HandleFunc("PUT "+users+"/{userID}/role", h.requireToken(h.apiChangeRole))
+	mux.HandleFunc("POST "+users+"/{userID}/deactivate", h.requireToken(h.apiDeactivateUser))
+	mux.HandleFunc("POST "+users+"/{userID}/reactivate", h.requireToken(h.apiReactivateUser))
+	mux.HandleFunc("POST /api/v1/organizations/{orgID}/invitations", h.requireToken(h.apiInvite))
+	mux.HandleFunc("POST /api/v1/invitations/accept", h.apiAcceptInvitation)
 
 	// El panel usa cookies, así que se protege frente a CSRF. La API solo
 	// admite el token en la cabecera Authorization y no lo necesita.
@@ -49,6 +67,10 @@ func New(cfg Config) http.Handler {
 	web.HandleFunc("POST /app/forgot", h.webForgot)
 	web.HandleFunc("GET /app/reset", h.webResetForm)
 	web.HandleFunc("POST /app/reset", h.webReset)
+	web.HandleFunc("GET /app/users", h.webUsers)
+	web.HandleFunc("POST /app/users/invite", h.webInvite)
+	web.HandleFunc("GET "+services.InvitationPath, h.webAcceptForm)
+	web.HandleFunc("POST "+services.InvitationPath, h.webAccept)
 	web.Handle("GET /app/static/", http.StripPrefix("/app/static/", http.FileServerFS(templates.Static())))
 
 	protected := http.NewCrossOriginProtection().Handler(web)

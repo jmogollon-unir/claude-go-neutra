@@ -7,8 +7,14 @@
   <link rel="stylesheet" href="/app/static/style.css">
 </head>
 <body>
-  <main>
+  <main{{if .Wide}} class="wide"{{end}}>
     <p class="brand">TicketFlow</p>
+    {{with .User}}
+    <nav>
+      <a href="/app/">Tu cuenta</a>
+      {{if .CanManageUsers}}<a href="/app/users">Usuarios</a>{{end}}
+    </nav>
+    {{end}}
     <h1>{{.Title}}</h1>
     {{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
     {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}

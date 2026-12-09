@@ -7,6 +7,8 @@ import (
 	"html/template"
 	"io/fs"
 	"net/http"
+
+	"ticketflow/internal/models"
 )
 
 //go:embed *.html static
@@ -21,10 +23,20 @@ type Page struct {
 	// Valores enviados por el usuario, para no obligarle a reescribirlos.
 	Email string
 	Name  string
-	User  any
+	Role  models.Role
+	// User es quien ha iniciado sesión; nil en las páginas públicas.
+	User          *models.User
+	Organization  *models.Organization
+	Organizations []models.Organization
+	Users         []models.User
+	Roles         []models.Role
+	Invitation    *models.Invitation
+	Token         string
+	Wide          bool
 }
 
-var pages = parse("home.html", "register.html", "login.html", "forgot.html", "reset.html")
+var pages = parse("home.html", "register.html", "login.html", "forgot.html", "reset.html",
+	"users.html", "accept.html", "error.html")
 
 func parse(names ...string) map[string]*template.Template {
 	m := make(map[string]*template.Template, len(names))

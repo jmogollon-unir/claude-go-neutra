@@ -5,6 +5,7 @@ Plataforma de gestión de incidencias de soporte técnico para varias organizaci
 Módulos implementados:
 
 1. **Autenticación y sesiones**: registro, inicio y cierre de sesión, usuario autenticado y recuperación de contraseña, en API y panel web.
+2. **Organizaciones, usuarios y roles**: alta, consulta y desactivación de organizaciones; invitación, cambio de rol, desactivación y reactivación de usuarios.
 
 ## Requisitos y arranque
 
@@ -28,8 +29,10 @@ Hay que ejecutar el programa desde la raíz del repositorio o indicar `TICKETFLO
 | `TICKETFLOW_FIXTURES_DIR` | `fixtures` | Carpeta con los datos de prueba |
 | `TICKETFLOW_TOKEN_TTL` | `8h` | Vida de los tokens de acceso |
 | `TICKETFLOW_RESET_CODE_TTL` | `15m` | Vida de los códigos de recuperación |
+| `TICKETFLOW_INVITE_TTL` | `72h` | Vida de las invitaciones |
+| `TICKETFLOW_BASE_URL` | según `TICKETFLOW_ADDR` | Dirección pública de los enlaces enviados por correo, p. ej. `https://soporte.example` |
 | `TICKETFLOW_COOKIE_SECURE` | `false` | Marca la cookie como `Secure`; actívalo si se sirve por HTTPS |
-| `TICKETFLOW_MAIL_LOG` | `false` | Escribe los correos en el log. Solo para desarrollo: incluyen los códigos |
+| `TICKETFLOW_MAIL_LOG` | `false` | Escribe los correos en el log. Solo para desarrollo: incluyen códigos y enlaces de invitación |
 
 ## Cuentas de prueba
 
@@ -79,6 +82,66 @@ curl -s http://127.0.0.1:8080/api/v1/auth/login \
 {"access_token": "…", "token_type": "Bearer", "expires_at": "…", "user": {"id": 3, "role": "agent", "…": "…"}}
 ```
 
+### Organizaciones y usuarios
+
+Todas las rutas están protegidas salvo la de aceptar una invitación.
+
+| Método y ruta (bajo `/api/v1`) | Quién | Cuerpo | Éxito |
+|---|---|---|---|
+| `GET /organizations` | global | — | 200, `{"organizations": [...]}` |
+| `POST /organizations` | global | `name` | 201, organización |
+| `GET /organizations/{orgID}` | global | — | 200, organización |
+| `POST /organizations/{orgID}/deactivate` | global | — | 200, organización |
+| `GET /organizations/{orgID}/users` | global, admin. de la org. | — | 200, `{"users": [...]}` |
+| `POST /organizations/{orgID}/invitations` | global, admin. de la org. | `email`, `role` | 201, invitación (sin token) |
+| `POST /invitations/accept` | pública | `token`, `name`, `password` | 201, usuario |
+| `PUT /organizations/{orgID}/users/{userID}/role` | global, admin. de la org. | `role` | 200, usuario |
+| `POST /organizations/{orgID}/users/{userID}/deactivate` | global, admin. de la org. | — | 200, usuario |
+| `POST /organizations/{orgID}/users/{userID}/reactivate` | global, admin. de la org. | — | 200, usuario |
+
+| Estado | Código | Cuándo |
+|---|---|---|
+| 400 | `invalid_invitation` | Invitación inexistente, usada, sustituida o caducada |
+| 403 | `forbidden` | El rol o la organización del usuario no lo permiten |
+| 404 | `not_found` | La organización o el usuario no existen, o el usuario es de otra organización |
+| 409 | `organization_exists` | Nombre repetido (sin distinguir mayúsculas ASCII) |
+| 409 | `organization_inactive` | Cambio sobre una organización desactivada |
+| 409 | `account_exists` | El correo invitado ya tiene una cuenta que no se puede incorporar |
+| 409 | `self_modification` | Intento de cambiar el propio rol o desactivarse |
+| 422 | `validation_error` | Datos no válidos, incluido un rol no asignable |
+
+Ejemplo:
+
+```sh
+curl -s http://127.0.0.1:8080/api/v1/organizations/1/invitations \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"email":"nueva@acme.example","role":"agent"}'
+```
+
+## Roles y permisos
+
+| Operación | `global_admin` | `org_admin` | `agent` | `client` |
+|---|---|---|---|---|
+| Crear, consultar y desactivar organizaciones | Sí | No | No | No |
+| Listar, invitar, cambiar rol, desactivar y reactivar usuarios | En todas | En la suya | No | No |
+
+- Dentro de una organización se asignan `org_admin`, `agent` y `client`. **`global_admin` no se puede conceder** por API ni panel; solo existe a través de las fixtures.
+- Nadie puede cambiar su propio rol ni desactivarse, así que un administrador no se queda fuera por error.
+- Los cambios de rol se aplican en la siguiente petición. Los permisos se vuelven a comprobar en la transacción que escribe.
+
+### Invitaciones
+
+- El enlace es de un solo uso y caduca. Abrirlo no lo consume; lo consume el envío del formulario.
+- Volver a invitar el mismo correo a la misma organización anula el enlace anterior.
+- Deja de valer si se desactiva la organización o si quien invitó pierde el permiso.
+- Se puede invitar un correo sin cuenta o el de un cliente registrado **sin organización**. En ese caso la cuenta se incorpora con el nombre y la contraseña indicados al aceptar y se cierran sus sesiones, porque el registro no verifica la propiedad del correo.
+- Cualquier otra cuenta existente da `account_exists`: un usuario pertenece como máximo a una organización.
+
+### Desactivación
+
+- Un **usuario** desactivado no puede iniciar sesión ni recuperar la contraseña, y sus sesiones y códigos se eliminan. Al reactivarlo debe volver a entrar.
+- Una **organización** desactivada produce el mismo efecto en todos sus usuarios, anula sus invitaciones y no admite cambios. No hay operación para reactivarla.
+
 ## Panel web
 
 | Ruta | Contenido |
@@ -88,12 +151,16 @@ curl -s http://127.0.0.1:8080/api/v1/auth/login \
 | `/app/forgot` | Solicitud del código de recuperación |
 | `/app/reset` | Canje del código y nueva contraseña |
 | `/app/` | Datos del usuario autenticado y cierre de sesión |
+| `/app/users` | Lista de usuarios y formulario de invitación (el administrador global elige la organización) |
+| `/app/invitations/accept` | Aceptación de una invitación desde el enlace del correo |
 
-Para probar la recuperación a mano, arranca con `TICKETFLOW_MAIL_LOG=true` y copia el código del log.
+Para probar la recuperación o las invitaciones a mano, arranca con `TICKETFLOW_MAIL_LOG=true` y copia del log el código o el enlace.
+
+El panel permite listar e invitar. El cambio de rol, la desactivación y la gestión de organizaciones están disponibles en la API.
 
 ## Reglas de autenticación
 
-- El registro crea siempre un usuario `client` **sin organización**. Asignar organización y rol queda para la gestión de usuarios.
+- El registro crea siempre un usuario `client` **sin organización**. Se incorpora a una mediante una invitación.
 - El correo se normaliza a minúsculas y es único. La contraseña tiene entre 8 y 128 caracteres.
 - Las contraseñas se derivan con PBKDF2-HMAC-SHA256 (600 000 iteraciones y sal aleatoria).
 - Los tokens son 256 bits aleatorios; en la base de datos solo se guarda su SHA-256. Cada inicio de sesión crea uno independiente y el cierre revoca solo el usado.
@@ -102,7 +169,7 @@ Para probar la recuperación a mano, arranca con `TICKETFLOW_MAIL_LOG=true` y co
 - Solicitar un código responde igual exista o no la cuenta. El registro sí indica si un correo ya está en uso.
 - El panel usa cookie `HttpOnly` y `SameSite=Lax`, y rechaza envíos desde otros orígenes con `http.CrossOriginProtection`.
 
-**Limitación conocida:** no hay límite de frecuencia en registro, inicio de sesión ni solicitud de códigos. Debe añadirse antes de exponer el servicio a Internet.
+**Limitación conocida:** no hay límite de frecuencia en registro, inicio de sesión, solicitud de códigos ni envío de invitaciones. Debe añadirse antes de exponer el servicio a Internet.
 
 ## Arquitectura
 

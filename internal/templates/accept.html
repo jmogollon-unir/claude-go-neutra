@@ -1,0 +1,15 @@
+{{define "content"}}
+<p>Te han invitado a unirte a <strong>{{.Invitation.OrganizationName}}</strong> como
+{{.Invitation.Role.Label}}, con el correo <strong>{{.Invitation.Email}}</strong>.</p>
+<p>Si ya tenías una cuenta con ese correo, estos datos sustituirán a los anteriores.</p>
+<form method="post" action="/app/invitations/accept">
+  <input type="hidden" name="token" value="{{.Token}}">
+  <label for="name">Nombre</label>
+  <input id="name" name="name" value="{{.Name}}" required maxlength="100" autocomplete="name">
+  {{with .Fields.name}}<p class="error">{{.}}</p>{{end}}
+  <label for="password">Contraseña</label>
+  <input id="password" name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password">
+  {{with .Fields.password}}<p class="error">{{.}}</p>{{end}}
+  <button type="submit">Aceptar invitación</button>
+</form>
+{{end}}

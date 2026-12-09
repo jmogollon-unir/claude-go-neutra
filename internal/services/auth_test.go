@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"regexp"
@@ -27,6 +28,7 @@ type clock struct{ t time.Time }
 func (c *clock) now() time.Time { return c.t }
 
 type harness struct {
+	db    *sql.DB
 	auth  *Auth
 	mail  *mail.MemorySender
 	clock *clock
@@ -39,7 +41,7 @@ func newHarness(t *testing.T) harness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	h := harness{mail: &mail.MemorySender{}, clock: &clock{t: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}}
+	h := harness{db: db, mail: &mail.MemorySender{}, clock: &clock{t: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}}
 	h.auth, err = NewAuth(AuthConfig{
 		Users:        repositories.NewUsers(db),
 		Sessions:     repositories.NewSessions(db),

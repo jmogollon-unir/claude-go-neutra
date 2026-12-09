@@ -75,7 +75,7 @@ func (h *Handler) webHome(w http.ResponseWriter, r *http.Request) {
 		h.webInternalError(w, r, err)
 		return
 	}
-	h.render(w, http.StatusOK, "home.html", templates.Page{Title: "Tu cuenta", User: u})
+	h.render(w, http.StatusOK, "home.html", templates.Page{Title: "Tu cuenta", User: &u})
 }
 
 func (h *Handler) webRegisterForm(w http.ResponseWriter, r *http.Request) {
@@ -118,6 +118,8 @@ func (h *Handler) webLoginForm(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Query().Has("registered"):
 		page.Notice = "Cuenta creada. Ya puedes iniciar sesión."
+	case r.URL.Query().Has("invited"):
+		page.Notice = "Invitación aceptada. Ya puedes iniciar sesión."
 	case r.URL.Query().Has("reset"):
 		page.Notice = "Contraseña actualizada. Inicia sesión con la nueva."
 	}

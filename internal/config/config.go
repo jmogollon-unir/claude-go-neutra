@@ -3,7 +3,10 @@ package config
 
 import (
 	"fmt"
+	"net"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -15,6 +18,9 @@ type Config struct {
 	ResetCodeTTL time.Duration
 	CookieSecure bool
 	MailLog      bool
+	InviteTTL    time.Duration
+	// BaseURL es la dirección pública usada en los enlaces enviados por correo.
+	BaseURL string
 }
 
 // Load construye la configuración a partir de getenv (normalmente os.Getenv).
@@ -24,6 +30,7 @@ func Load(getenv func(string) string) (Config, error) {
 		FixturesDir:  "fixtures",
 		TokenTTL:     8 * time.Hour,
 		ResetCodeTTL: 15 * time.Minute,
+		InviteTTL:    72 * time.Hour,
 	}
 	if v := getenv("TICKETFLOW_ADDR"); v != "" {
 		cfg.Addr = v
@@ -38,6 +45,7 @@ func Load(getenv func(string) string) (Config, error) {
 	}{
 		{"TICKETFLOW_TOKEN_TTL", &cfg.TokenTTL},
 		{"TICKETFLOW_RESET_CODE_TTL", &cfg.ResetCodeTTL},
+		{"TICKETFLOW_INVITE_TTL", &cfg.InviteTTL},
 	}
 	for _, d := range durations {
 		v := getenv(d.name)
@@ -69,5 +77,32 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		*b.dst = parsed
 	}
+
+	base, err := baseURL(getenv("TICKETFLOW_BASE_URL"), cfg.Addr)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.BaseURL = base
 	return cfg, nil
+}
+
+// baseURL valida la dirección configurada o la deduce de la de escucha. Nunca se
+// toma de la cabecera Host, que controla quien hace la petición.
+func baseURL(value, addr string) (string, error) {
+	if value == "" {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return "", fmt.Errorf("TICKETFLOW_ADDR: dirección no válida %q", addr)
+		}
+		if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+			host = "localhost"
+		}
+		return "http://" + net.JoinHostPort(host, port), nil
+	}
+	u, err := url.Parse(value)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
+		return "", fmt.Errorf("TICKETFLOW_BASE_URL: se espera http(s)://host[:puerto], no %q", value)
+	}
+	return u.Scheme + "://" + u.Host, nil
 }

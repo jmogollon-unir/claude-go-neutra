@@ -1,0 +1,48 @@
+{{define "content"}}
+{{if .Organizations}}
+<form method="get" action="/app/users">
+  <label for="organization_id">Organización</label>
+  <select id="organization_id" name="organization_id">
+    {{range .Organizations}}
+    <option value="{{.ID}}"{{if eq .ID $.Organization.ID}} selected{{end}}>{{.Name}}{{if not .Active}} (desactivada){{end}}</option>
+    {{end}}
+  </select>
+  <button type="submit">Ver usuarios</button>
+</form>
+{{end}}
+
+{{if not .Organization}}
+<p>Todavía no hay organizaciones.</p>
+{{else}}
+<div class="table">
+<table>
+  <thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Estado</th></tr></thead>
+  <tbody>
+    {{range .Users}}
+    <tr><td>{{.Name}}</td><td>{{.Email}}</td><td>{{.Role.Label}}</td><td>{{if .Active}}Activo{{else}}Desactivado{{end}}</td></tr>
+    {{else}}
+    <tr><td colspan="4">No hay usuarios.</td></tr>
+    {{end}}
+  </tbody>
+</table>
+</div>
+
+<h2>Invitar a un usuario</h2>
+{{if .Organization.Active}}
+<form method="post" action="/app/users/invite">
+  <input type="hidden" name="organization_id" value="{{.Organization.ID}}">
+  <label for="email">Correo electrónico</label>
+  <input id="email" name="email" type="email" value="{{.Email}}" required autocomplete="off">
+  {{with .Fields.email}}<p class="error">{{.}}</p>{{end}}
+  <label for="role">Rol</label>
+  <select id="role" name="role">
+    {{range .Roles}}<option value="{{.}}"{{if eq . $.Role}} selected{{end}}>{{.Label}}</option>{{end}}
+  </select>
+  {{with .Fields.role}}<p class="error">{{.}}</p>{{end}}
+  <button type="submit">Enviar invitación</button>
+</form>
+{{else}}
+<p>La organización está desactivada y no admite invitaciones.</p>
+{{end}}
+{{end}}
+{{end}}

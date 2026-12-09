@@ -52,8 +52,10 @@ func build(ctx context.Context, db *sql.DB, opts Options) (*App, error) {
 	hasher := services.PasswordHasher{Iterations: opts.HashIterations}
 	users := repositories.NewUsers(db)
 
+	organizations := repositories.NewOrganizations(db)
+
 	loader := fixtures.Loader{
-		Organizations: repositories.NewOrganizations(db),
+		Organizations: organizations,
 		Users:         users,
 		Hasher:        hasher,
 	}
@@ -80,9 +82,25 @@ func build(ctx context.Context, db *sql.DB, opts Options) (*App, error) {
 		return nil, err
 	}
 
+	members := services.NewMembers(services.MembersConfig{
+		Users:         users,
+		Organizations: organizations,
+		Invitations:   repositories.NewInvitations(db),
+		Mailer:        sender,
+		Hasher:        hasher,
+		InviteTTL:     opts.Config.InviteTTL,
+		BaseURL:       opts.Config.BaseURL,
+		Now:           time.Now,
+	})
+
 	return &App{
 		Handler: handlers.New(handlers.Config{
-			Auth: auth, Logger: opts.Logger, CookieSecure: opts.Config.CookieSecure}),
+			Auth:          auth,
+			Organizations: services.NewOrganizations(organizations, time.Now),
+			Members:       members,
+			Logger:        opts.Logger,
+			CookieSecure:  opts.Config.CookieSecure,
+		}),
 		Mail: sender,
 		db:   db,
 	}, nil
