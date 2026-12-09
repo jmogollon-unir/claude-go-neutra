@@ -1,0 +1,10 @@
+{{define "content"}}
+<p>Indica tu correo y te enviaremos un código de un solo uso.</p>
+<form method="post" action="/app/forgot">
+  <label for="email">Correo electrónico</label>
+  <input id="email" name="email" type="email" value="{{.Email}}" required autocomplete="email">
+  {{with .Fields.email}}<p class="error">{{.}}</p>{{end}}
+  <button type="submit">Enviar código</button>
+</form>
+<p><a href="/app/reset">Ya tengo un código</a> · <a href="/app/login">Volver</a></p>
+{{end}}

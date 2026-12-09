@@ -1,0 +1,9 @@
+[
+  { "email": "admin@ticketflow.example", "name": "Administración Global", "password": "Demo-Admin-2026", "role": "global_admin", "organization_id": null },
+  { "email": "admin@acme.example", "name": "Beatriz Soler", "password": "Demo-OrgAdmin-2026", "role": "org_admin", "organization_id": 1 },
+  { "email": "agente@acme.example", "name": "Carlos Medina", "password": "Demo-Agente-2026", "role": "agent", "organization_id": 1 },
+  { "email": "cliente@acme.example", "name": "Dolores Vidal", "password": "Demo-Cliente-2026", "role": "client", "organization_id": 1 },
+  { "email": "admin@globex.example", "name": "Elena Prats", "password": "Demo-OrgAdmin-2026", "role": "org_admin", "organization_id": 2 },
+  { "email": "agente@globex.example", "name": "Fermín Ruiz", "password": "Demo-Agente-2026", "role": "agent", "organization_id": 2 },
+  { "email": "cliente@globex.example", "name": "Gema Ortiz", "password": "Demo-Cliente-2026", "role": "client", "organization_id": 2 }
+]

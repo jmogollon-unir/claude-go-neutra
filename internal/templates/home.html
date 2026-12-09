@@ -1,0 +1,10 @@
+{{define "content"}}
+<dl>
+  <dt>Nombre</dt><dd>{{.User.Name}}</dd>
+  <dt>Correo</dt><dd>{{.User.Email}}</dd>
+  <dt>Rol</dt><dd>{{.User.Role}}</dd>
+</dl>
+<form method="post" action="/app/logout">
+  <button type="submit">Cerrar sesión</button>
+</form>
+{{end}}

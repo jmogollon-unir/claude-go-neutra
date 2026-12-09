@@ -1,0 +1,92 @@
+// Package app ensambla las capas de la aplicación.
+package app
+
+import (
+	"context"
+	"database/sql"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"ticketflow/internal/config"
+	"ticketflow/internal/fixtures"
+	"ticketflow/internal/handlers"
+	"ticketflow/internal/mail"
+	"ticketflow/internal/repositories"
+	"ticketflow/internal/services"
+)
+
+// App es una instancia lista para servir peticiones.
+type App struct {
+	Handler http.Handler
+	Mail    *mail.MemorySender
+	db      *sql.DB
+}
+
+// Options permite ajustar la construcción, sobre todo en las pruebas.
+type Options struct {
+	Config config.Config
+	Logger *slog.Logger
+	// HashIterations es el coste de PBKDF2; 0 usa services.DefaultIterations.
+	HashIterations int
+}
+
+// New crea la base de datos, carga las fixtures y construye el enrutador.
+func New(ctx context.Context, opts Options) (*App, error) {
+	if opts.HashIterations == 0 {
+		opts.HashIterations = services.DefaultIterations
+	}
+	db, err := repositories.Open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	a, err := build(ctx, db, opts)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return a, nil
+}
+
+func build(ctx context.Context, db *sql.DB, opts Options) (*App, error) {
+	hasher := services.PasswordHasher{Iterations: opts.HashIterations}
+	users := repositories.NewUsers(db)
+
+	loader := fixtures.Loader{
+		Organizations: repositories.NewOrganizations(db),
+		Users:         users,
+		Hasher:        hasher,
+	}
+	if err := loader.Load(ctx, opts.Config.FixturesDir); err != nil {
+		return nil, err
+	}
+
+	sender := &mail.MemorySender{}
+	if opts.Config.MailLog {
+		sender.Logger = opts.Logger
+	}
+	auth, err := services.NewAuth(services.AuthConfig{
+		Users:        users,
+		Sessions:     repositories.NewSessions(db),
+		ResetCodes:   repositories.NewResetCodes(db),
+		Mailer:       sender,
+		Hasher:       hasher,
+		TokenTTL:     opts.Config.TokenTTL,
+		ResetCodeTTL: opts.Config.ResetCodeTTL,
+		Now:          time.Now,
+		Logger:       opts.Logger,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &App{
+		Handler: handlers.New(handlers.Config{
+			Auth: auth, Logger: opts.Logger, CookieSecure: opts.Config.CookieSecure}),
+		Mail: sender,
+		db:   db,
+	}, nil
+}
+
+// Close libera la base de datos.
+func (a *App) Close() error { return a.db.Close() }

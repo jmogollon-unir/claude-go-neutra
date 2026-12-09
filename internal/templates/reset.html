@@ -1,0 +1,13 @@
+{{define "content"}}
+<form method="post" action="/app/reset">
+  <label for="email">Correo electrónico</label>
+  <input id="email" name="email" type="email" value="{{.Email}}" required autocomplete="email">
+  <label for="code">Código recibido</label>
+  <input id="code" name="code" required autocomplete="one-time-code" spellcheck="false">
+  <label for="password">Nueva contraseña</label>
+  <input id="password" name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password">
+  {{with .Fields.password}}<p class="error">{{.}}</p>{{end}}
+  <button type="submit">Cambiar contraseña</button>
+</form>
+<p><a href="/app/forgot">Pedir otro código</a> · <a href="/app/login">Volver</a></p>
+{{end}}

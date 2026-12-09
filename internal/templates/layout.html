@@ -1,0 +1,19 @@
+{{define "layout"}}<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · TicketFlow</title>
+  <link rel="stylesheet" href="/app/static/style.css">
+</head>
+<body>
+  <main>
+    <p class="brand">TicketFlow</p>
+    <h1>{{.Title}}</h1>
+    {{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
+    {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+    {{template "content" .}}
+  </main>
+</body>
+</html>
+{{end}}
