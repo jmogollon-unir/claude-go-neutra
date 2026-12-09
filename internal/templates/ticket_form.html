@@ -1,0 +1,63 @@
+{{define "content"}}
+{{$f := .Form}}
+<p><a href="/app/tickets">Volver a la lista</a></p>
+{{with $f.Ticket}}
+<dl>
+  <dt>Estado</dt><dd>{{.Status.Label}}</dd>
+  <dt>Agente</dt><dd>{{if .AssigneeID}}{{.AssigneeName}}{{else}}Sin asignar{{end}}</dd>
+  <dt>Creado por</dt><dd>{{.CreatorName}}, {{.CreatedAt.Format "02/01/2006 15:04"}} UTC</dd>
+  <dt>Última actualización</dt><dd>{{.UpdatedAt.Format "02/01/2006 15:04"}} UTC</dd>
+</dl>
+{{end}}
+{{if and (not $f.Ticket) (not $f.Editable)}}
+<p>No perteneces a ninguna organización, así que todavía no puedes abrir tickets.</p>
+{{else}}
+<form method="post" action="/app/tickets{{with $f.Ticket}}/{{.ID}}{{end}}">
+<fieldset{{if not $f.Editable}} disabled{{end}}>
+  {{if $f.Ticket}}
+  <input type="hidden" name="version" value="{{$f.Version}}">
+  {{else if .Organizations}}
+  <label for="organization_id">Organización</label>
+  <select id="organization_id" name="organization_id" required>
+    {{range .Organizations}}<option value="{{.ID}}"{{if eq .ID $f.OrganizationID}} selected{{end}}>{{.Name}}</option>{{end}}
+  </select>
+  {{with .Fields.organization_id}}<p class="error">{{.}}</p>{{end}}
+  {{end}}
+
+  <label for="title">Título</label>
+  <input id="title" name="title" value="{{$f.Title}}" required maxlength="200">
+  {{with .Fields.title}}<p class="error">{{.}}</p>{{end}}
+  <label for="description">Descripción</label>
+  <textarea id="description" name="description" required maxlength="5000">{{$f.Description}}</textarea>
+  {{with .Fields.description}}<p class="error">{{.}}</p>{{end}}
+  <label for="priority">Prioridad</label>
+  <select id="priority" name="priority">
+    {{range $f.Priorities}}<option value="{{.}}"{{if eq . $f.Priority}} selected{{end}}>{{.Label}}</option>{{end}}
+  </select>
+  {{with .Fields.priority}}<p class="error">{{.}}</p>{{end}}
+  <label for="category">Categoría</label>
+  <input id="category" name="category" value="{{$f.Category}}" required maxlength="50">
+  {{with .Fields.category}}<p class="error">{{.}}</p>{{end}}
+  <label for="tags">Etiquetas (separadas por comas)</label>
+  <input id="tags" name="tags" value="{{$f.Tags}}">
+  {{with .Fields.tags}}<p class="error">{{.}}</p>{{end}}
+
+  {{if and $f.Ticket $f.Staff}}
+  <label for="status">Estado</label>
+  <select id="status" name="status">
+    {{range $f.Statuses}}<option value="{{.}}"{{if eq . $f.Status}} selected{{end}}>{{.Label}}</option>{{end}}
+  </select>
+  {{with .Fields.status}}<p class="error">{{.}}</p>{{end}}
+  <label for="assignee_id">Agente asignado</label>
+  <select id="assignee_id" name="assignee_id">
+    <option value="">Sin asignar</option>
+    {{range $f.Agents}}<option value="{{.Value}}"{{if eq .Value $f.AssigneeID}} selected{{end}}>{{.Label}}</option>{{end}}
+  </select>
+  {{with .Fields.assignee_id}}<p class="error">{{.}}</p>{{end}}
+  {{end}}
+
+  <button type="submit">{{if $f.Ticket}}Guardar cambios{{else}}Crear ticket{{end}}</button>
+</fieldset>
+</form>
+{{end}}
+{{end}}

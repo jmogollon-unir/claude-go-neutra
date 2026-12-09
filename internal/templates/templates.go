@@ -33,10 +33,49 @@ type Page struct {
 	Invitation    *models.Invitation
 	Token         string
 	Wide          bool
+	List          *TicketList
+	Form          *TicketForm
+}
+
+// Option es una opción de un desplegable.
+type Option struct{ Value, Label string }
+
+// TicketList son los datos de la lista de tickets.
+type TicketList struct {
+	Tickets []models.Ticket
+	// Filters son los valores tal como los envió el usuario.
+	Filters          map[string]string
+	Statuses         []models.Status
+	Priorities       []models.Priority
+	SortOptions      []Option
+	Agents           []Option
+	Total            int
+	Page, TotalPages int
+	PrevURL, NextURL string
+}
+
+// TicketForm son los datos del alta y la edición de un ticket.
+type TicketForm struct {
+	// Ticket es nil en el alta.
+	Ticket                       *models.Ticket
+	Title, Description, Category string
+	Tags                         string
+	Priority                     models.Priority
+	Status                       models.Status
+	AssigneeID                   string
+	OrganizationID               int64
+	// Version es la fecha de actualización que vio el usuario.
+	Version    int64
+	Staff      bool
+	Editable   bool
+	Statuses   []models.Status
+	Priorities []models.Priority
+	Agents     []Option
 }
 
 var pages = parse("home.html", "register.html", "login.html", "forgot.html", "reset.html",
-	"users.html", "accept.html", "error.html")
+	"users.html", "accept.html", "error.html",
+	"tickets.html", "ticket_form.html")
 
 func parse(names ...string) map[string]*template.Template {
 	m := make(map[string]*template.Template, len(names))

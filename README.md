@@ -6,6 +6,7 @@ Módulos implementados:
 
 1. **Autenticación y sesiones**: registro, inicio y cierre de sesión, usuario autenticado y recuperación de contraseña, en API y panel web.
 2. **Organizaciones, usuarios y roles**: alta, consulta y desactivación de organizaciones; invitación, cambio de rol, desactivación y reactivación de usuarios.
+3. **Gestión de tickets**: alta, consulta, edición, estado, asignación y borrado, con búsqueda, filtros, ordenación, paginación y recuento por estado.
 
 ## Requisitos y arranque
 
@@ -34,9 +35,9 @@ Hay que ejecutar el programa desde la raíz del repositorio o indicar `TICKETFLO
 | `TICKETFLOW_COOKIE_SECURE` | `false` | Marca la cookie como `Secure`; actívalo si se sirve por HTTPS |
 | `TICKETFLOW_MAIL_LOG` | `false` | Escribe los correos en el log. Solo para desarrollo: incluyen códigos y enlaces de invitación |
 
-## Cuentas de prueba
+## Datos de prueba
 
-Definidas en `fixtures/users.json`. Son datos ficticios con contraseñas públicas: no expongas a una red una instancia que las cargue.
+`fixtures/` contiene `organizations.json`, `users.json` y `tickets.json` (12 tickets entre las dos organizaciones). Las cuentas están en `users.json`. Son datos ficticios con contraseñas públicas: no expongas a una red una instancia que las cargue.
 
 | Correo | Contraseña | Rol | Organización |
 |---|---|---|---|
@@ -142,6 +143,88 @@ curl -s http://127.0.0.1:8080/api/v1/organizations/1/invitations \
 - Un **usuario** desactivado no puede iniciar sesión ni recuperar la contraseña, y sus sesiones y códigos se eliminan. Al reactivarlo debe volver a entrar.
 - Una **organización** desactivada produce el mismo efecto en todos sus usuarios, anula sus invitaciones y no admite cambios. No hay operación para reactivarla.
 
+## Tickets
+
+### Endpoints
+
+Todos exigen token.
+
+| Método y ruta (bajo `/api/v1`) | Cuerpo | Éxito |
+|---|---|---|
+| `POST /tickets` | `title`, `description`, `category`; opcionales `priority`, `tags`, `organization_id` | 201, ticket |
+| `GET /tickets` | — | 200, página de tickets |
+| `GET /tickets/counts` | — | 200, recuento por estado |
+| `GET /tickets/{id}` | — | 200, ticket |
+| `PATCH /tickets/{id}` | alguno de `title`, `description`, `priority`, `category`, `tags` | 200, ticket |
+| `PUT /tickets/{id}/status` | `status` | 200, ticket |
+| `PUT /tickets/{id}/assignee` | `assignee_id` (número, o `null` para desasignar) | 200, ticket |
+| `DELETE /tickets/{id}` | — | 204 |
+
+Errores propios: 404 `not_found` (no existe o no es visible), 403 `forbidden`, 409 `ticket_closed`, 409 `organization_inactive`, 422 `validation_error` y 400 `invalid_query`.
+
+### Valores y límites
+
+| Campo | Valores |
+|---|---|
+| `priority` | `low`, `medium` (por defecto), `high`, `urgent` |
+| `status` | `open` (inicial), `in_progress`, `on_hold`, `resolved`, `closed` |
+| `title` | 1 a 200 caracteres, una línea |
+| `description` | 1 a 5000 caracteres |
+| `category` | Texto libre, 1 a 50 caracteres; se guarda en minúsculas |
+| `tags` | Hasta 10, de 30 caracteres como máximo, sin comas; en minúsculas y sin repetidos |
+
+### Listado: búsqueda, filtros, orden y paginación
+
+Todos los parámetros son opcionales y los filtros se combinan con **Y**.
+
+| Parámetro | Descripción |
+|---|---|
+| `q` | Palabras que deben aparecer **todas** en el título o la descripción. No distingue mayúsculas ni tildes. Máximo 10 palabras y 200 caracteres |
+| `status`, `priority`, `category`, `tag` | Coincidencia exacta |
+| `assignee` | Identificador del agente, o `none` para los tickets sin asignar |
+| `organization_id` | Útil para el administrador global; nunca amplía lo visible |
+| `created_from`, `created_to` | `AAAA-MM-DD` (días completos en UTC) o RFC 3339. Ambos extremos incluidos |
+| `sort` | `created_at` (por defecto), `updated_at`, `id`, `title`, `description`, `priority`, `status`, `category`, `tags`, `organization`, `creator`, `assignee` |
+| `dir` | `asc` o `desc` (por defecto) |
+| `page`, `per_page` | Desde 1; `per_page` es 20 por defecto y 100 como máximo |
+
+`priority` y `status` se ordenan por urgencia y por flujo de trabajo, no alfabéticamente. Los tickets sin agente o sin etiquetas quedan al final.
+
+Los parámetros vacíos se ignoran. Los desconocidos, repetidos o no válidos devuelven 422, para que una errata no produzca en silencio un listado sin filtrar. `sort` solo admite los campos de la lista: el texto del cliente nunca llega a la consulta SQL.
+
+`GET /tickets/counts` admite los mismos filtros (no `sort`, `dir`, `page` ni `per_page`).
+
+```sh
+curl -s "http://127.0.0.1:8080/api/v1/tickets?q=impresora&status=open&sort=priority&dir=desc" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+{"tickets": [{"id": 1, "title": "…", "…": "…"}], "page": 1, "per_page": 20, "total": 1, "total_pages": 1}
+```
+
+```json
+{"counts": {"open": 3, "in_progress": 2, "on_hold": 1, "resolved": 1, "closed": 1}, "total": 8}
+```
+
+### Permisos
+
+| Operación | `global_admin` | `org_admin` | `agent` | `client` |
+|---|---|---|---|---|
+| Ver, listar y contar | Todos | De su organización | De su organización | Solo los que creó |
+| Crear | En cualquier organización (indicándola) | En la suya | En la suya | En la suya |
+| Editar contenido | Sí | Sí | Sí | Los suyos, si no están cerrados |
+| Cambiar estado y asignar | Sí | Sí | Sí | No |
+| Eliminar | Sí | Sí | No | No |
+
+- Un cliente registrado sin organización no ve ni puede crear tickets.
+- Se permite cualquier cambio entre estados, incluida la reapertura.
+- Solo se puede asignar a un **agente activo** de la organización del ticket.
+- Si un agente se desactiva o cambia de rol, sus tickets que no estén resueltos ni cerrados quedan sin asignar.
+- En una organización desactivada los tickets solo se pueden consultar.
+- El borrado es definitivo.
+- En la API gana la última escritura. El panel, en cambio, rechaza guardar si el ticket cambió desde que se abrió.
+
 ## Panel web
 
 | Ruta | Contenido |
@@ -153,10 +236,13 @@ curl -s http://127.0.0.1:8080/api/v1/organizations/1/invitations \
 | `/app/` | Datos del usuario autenticado y cierre de sesión |
 | `/app/users` | Lista de usuarios y formulario de invitación (el administrador global elige la organización) |
 | `/app/invitations/accept` | Aceptación de una invitación desde el enlace del correo |
+| `/app/tickets` | Lista de tickets con búsqueda, filtros, orden y paginación |
+| `/app/tickets/new` | Alta de un ticket |
+| `/app/tickets/{id}` | Consulta y edición; el personal cambia además estado y agente |
 
 Para probar la recuperación o las invitaciones a mano, arranca con `TICKETFLOW_MAIL_LOG=true` y copia del log el código o el enlace.
 
-El panel permite listar e invitar. El cambio de rol, la desactivación y la gestión de organizaciones están disponibles en la API.
+En la gestión de usuarios, el panel permite listar e invitar. El borrado de tickets, el cambio de rol, la desactivación y la gestión de organizaciones están disponibles en la API.
 
 ## Reglas de autenticación
 

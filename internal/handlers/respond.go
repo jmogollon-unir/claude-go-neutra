@@ -65,6 +65,10 @@ func (h *Handler) serviceError(w http.ResponseWriter, r *http.Request, err error
 		h.writeError(w, http.StatusConflict, "self_modification", "No puedes cambiar tu propio rol ni desactivarte.")
 	case errors.Is(err, services.ErrInvalidInvitation):
 		h.writeError(w, http.StatusBadRequest, "invalid_invitation", "Invitación no válida o caducada.")
+	case errors.Is(err, services.ErrTicketClosed):
+		h.writeError(w, http.StatusConflict, "ticket_closed", "El ticket está cerrado y no admite cambios del cliente.")
+	case errors.Is(err, services.ErrTicketChanged):
+		h.writeError(w, http.StatusConflict, "ticket_changed", "El ticket se ha modificado. Vuelve a cargarlo.")
 	default:
 		h.logger.ErrorContext(r.Context(), "error interno", "method", r.Method, "path", r.URL.Path, "error", err)
 		h.writeError(w, http.StatusInternalServerError, "internal_error", "Se ha producido un error interno.")

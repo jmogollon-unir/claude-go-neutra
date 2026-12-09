@@ -1,0 +1,92 @@
+{{define "content"}}
+{{$f := .List.Filters}}
+<p><a href="/app/tickets/new">Nuevo ticket</a></p>
+{{range $name, $message := .Fields}}<p class="error">{{$name}}: {{$message}}</p>{{end}}
+<form method="get" action="/app/tickets" class="filters">
+  <label>Texto
+    <input type="search" name="q" value="{{$f.q}}" maxlength="200">
+  </label>
+  <label>Estado
+    <select name="status">
+      <option value="">Todos</option>
+      {{range .List.Statuses}}<option value="{{.}}"{{if eq (print .) $f.status}} selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
+  </label>
+  <label>Prioridad
+    <select name="priority">
+      <option value="">Todas</option>
+      {{range .List.Priorities}}<option value="{{.}}"{{if eq (print .) $f.priority}} selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
+  </label>
+  <label>Categoría
+    <input name="category" value="{{$f.category}}">
+  </label>
+  <label>Etiqueta
+    <input name="tag" value="{{$f.tag}}">
+  </label>
+  {{if .User.IsStaff}}
+  <label>Agente
+    <select name="assignee">
+      <option value="">Todos</option>
+      <option value="none"{{if eq $f.assignee "none"}} selected{{end}}>Sin asignar</option>
+      {{range .List.Agents}}<option value="{{.Value}}"{{if eq .Value $f.assignee}} selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
+  </label>
+  {{end}}
+  {{if .Organizations}}
+  <label>Organización
+    <select name="organization_id">
+      <option value="">Todas</option>
+      {{range .Organizations}}<option value="{{.ID}}"{{if eq (print .ID) $f.organization_id}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  {{end}}
+  <label>Creado desde (UTC)
+    <input type="date" name="created_from" value="{{$f.created_from}}">
+  </label>
+  <label>Creado hasta (UTC)
+    <input type="date" name="created_to" value="{{$f.created_to}}">
+  </label>
+  <label>Ordenar por
+    <select name="sort">
+      {{range .List.SortOptions}}<option value="{{.Value}}"{{if eq .Value $f.sort}} selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
+  </label>
+  <label>Sentido
+    <select name="dir">
+      <option value="desc">Descendente</option>
+      <option value="asc"{{if eq $f.dir "asc"}} selected{{end}}>Ascendente</option>
+    </select>
+  </label>
+  <button type="submit">Buscar</button>
+</form>
+<p><a href="/app/tickets">Quitar filtros</a></p>
+
+<p>{{.List.Total}} {{if eq .List.Total 1}}ticket{{else}}tickets{{end}}</p>
+<div class="table">
+<table>
+  <thead><tr><th>N.º</th><th>Título</th><th>Estado</th><th>Prioridad</th><th>Categoría</th><th>Etiquetas</th><th>Agente</th><th>Creado (UTC)</th></tr></thead>
+  <tbody>
+    {{range .List.Tickets}}
+    <tr>
+      <td>{{.ID}}</td>
+      <td><a href="/app/tickets/{{.ID}}">{{.Title}}</a></td>
+      <td>{{.Status.Label}}</td>
+      <td>{{.Priority.Label}}</td>
+      <td>{{.Category}}</td>
+      <td>{{range $i, $tag := .Tags}}{{if $i}}, {{end}}{{$tag}}{{end}}</td>
+      <td>{{if .AssigneeID}}{{.AssigneeName}}{{else}}Sin asignar{{end}}</td>
+      <td>{{.CreatedAt.Format "02/01/2006"}}</td>
+    </tr>
+    {{else}}
+    <tr><td colspan="8">No hay tickets que mostrar.</td></tr>
+    {{end}}
+  </tbody>
+</table>
+</div>
+<p class="pages">
+  {{with .List.PrevURL}}<a href="{{.}}">Anterior</a>{{end}}
+  {{if .List.TotalPages}}<span>Página {{.List.Page}} de {{.List.TotalPages}}</span>{{end}}
+  {{with .List.NextURL}}<a href="{{.}}">Siguiente</a>{{end}}
+</p>
+{{end}}

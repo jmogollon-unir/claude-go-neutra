@@ -53,10 +53,12 @@ func build(ctx context.Context, db *sql.DB, opts Options) (*App, error) {
 	users := repositories.NewUsers(db)
 
 	organizations := repositories.NewOrganizations(db)
+	tickets := repositories.NewTickets(db)
 
 	loader := fixtures.Loader{
 		Organizations: organizations,
 		Users:         users,
+		Tickets:       tickets,
 		Hasher:        hasher,
 	}
 	if err := loader.Load(ctx, opts.Config.FixturesDir); err != nil {
@@ -98,6 +100,7 @@ func build(ctx context.Context, db *sql.DB, opts Options) (*App, error) {
 			Auth:          auth,
 			Organizations: services.NewOrganizations(organizations, time.Now),
 			Members:       members,
+			Tickets:       services.NewTickets(tickets, users, time.Now),
 			Logger:        opts.Logger,
 			CookieSecure:  opts.Config.CookieSecure,
 		}),

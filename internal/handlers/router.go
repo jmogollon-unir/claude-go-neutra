@@ -14,6 +14,7 @@ type Config struct {
 	Auth          *services.Auth
 	Organizations *services.Organizations
 	Members       *services.Members
+	Tickets       *services.Tickets
 	Logger        *slog.Logger
 	CookieSecure  bool
 }
@@ -23,13 +24,14 @@ type Handler struct {
 	auth         *services.Auth
 	orgs         *services.Organizations
 	members      *services.Members
+	tickets      *services.Tickets
 	logger       *slog.Logger
 	cookieSecure bool
 }
 
 // New construye el enrutador completo de la aplicación.
 func New(cfg Config) http.Handler {
-	h := &Handler{auth: cfg.Auth, orgs: cfg.Organizations, members: cfg.Members,
+	h := &Handler{auth: cfg.Auth, orgs: cfg.Organizations, members: cfg.Members, tickets: cfg.Tickets,
 		logger: cfg.Logger, cookieSecure: cfg.CookieSecure}
 	mux := http.NewServeMux()
 
@@ -53,6 +55,16 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("POST /api/v1/organizations/{orgID}/invitations", h.requireToken(h.apiInvite))
 	mux.HandleFunc("POST /api/v1/invitations/accept", h.apiAcceptInvitation)
 
+	const ticket = "/api/v1/tickets/{ticketID}"
+	mux.HandleFunc("GET /api/v1/tickets", h.requireToken(h.apiListTickets))
+	mux.HandleFunc("POST /api/v1/tickets", h.requireToken(h.apiCreateTicket))
+	mux.HandleFunc("GET /api/v1/tickets/counts", h.requireToken(h.apiCountTickets))
+	mux.HandleFunc("GET "+ticket, h.requireToken(h.apiGetTicket))
+	mux.HandleFunc("PATCH "+ticket, h.requireToken(h.apiUpdateTicket))
+	mux.HandleFunc("DELETE "+ticket, h.requireToken(h.apiDeleteTicket))
+	mux.HandleFunc("PUT "+ticket+"/status", h.requireToken(h.apiChangeStatus))
+	mux.HandleFunc("PUT "+ticket+"/assignee", h.requireToken(h.apiAssignTicket))
+
 	// El panel usa cookies, así que se protege frente a CSRF. La API solo
 	// admite el token en la cabecera Authorization y no lo necesita.
 	web := http.NewServeMux()
@@ -67,6 +79,11 @@ func New(cfg Config) http.Handler {
 	web.HandleFunc("POST /app/forgot", h.webForgot)
 	web.HandleFunc("GET /app/reset", h.webResetForm)
 	web.HandleFunc("POST /app/reset", h.webReset)
+	web.HandleFunc("GET /app/tickets", h.webTickets)
+	web.HandleFunc("POST /app/tickets", h.webCreateTicket)
+	web.HandleFunc("GET /app/tickets/new", h.webNewTicket)
+	web.HandleFunc("GET /app/tickets/{ticketID}", h.webEditTicket)
+	web.HandleFunc("POST /app/tickets/{ticketID}", h.webUpdateTicket)
 	web.HandleFunc("GET /app/users", h.webUsers)
 	web.HandleFunc("POST /app/users/invite", h.webInvite)
 	web.HandleFunc("GET "+services.InvitationPath, h.webAcceptForm)

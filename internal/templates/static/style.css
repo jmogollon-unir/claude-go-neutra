@@ -3,11 +3,17 @@ body { margin: 0; padding: 2rem 1rem; }
 main { max-width: 24rem; margin: 0 auto; }
 .brand { font-weight: 700; letter-spacing: .05em; margin: 0; opacity: .7; }
 form { display: flex; flex-direction: column; gap: .4rem; }
-input, button, select { font: inherit; padding: .5rem; }
+input, button, select, textarea { font: inherit; padding: .5rem; }
 button { margin-top: .8rem; cursor: pointer; }
 .error { color: #b3261e; margin: 0 0 .4rem; }
 .notice { border-left: 4px solid #2e7d32; padding: .4rem .8rem; }
-main.wide { max-width: 48rem; }
+main.wide { max-width: 64rem; }
+textarea { resize: vertical; min-height: 8rem; }
+fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .4rem; }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .6rem; margin-bottom: 1rem; }
+.filters label { display: flex; flex-direction: column; gap: .2rem; }
+.filters button { margin: 0; align-self: end; }
+.pages { display: flex; gap: 1rem; }
 nav { display: flex; gap: 1rem; margin-top: .5rem; }
 .table { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }

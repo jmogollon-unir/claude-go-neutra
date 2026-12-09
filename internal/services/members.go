@@ -156,7 +156,7 @@ func (s *Members) ChangeRole(ctx context.Context, actor models.User, organizatio
 	if err := asError(fields); err != nil {
 		return models.User{}, err
 	}
-	u, err := s.cfg.Users.SetRole(ctx, actor.ID, organizationID, userID, role)
+	u, err := s.cfg.Users.SetRole(ctx, actor.ID, organizationID, userID, role, s.cfg.Now())
 	return u, fromRepository(err)
 }
 
@@ -174,6 +174,6 @@ func (s *Members) setActive(ctx context.Context, actor models.User, organization
 	if err := checkTarget(actor, organizationID, userID); err != nil {
 		return models.User{}, err
 	}
-	u, err := s.cfg.Users.SetActive(ctx, actor.ID, organizationID, userID, active)
+	u, err := s.cfg.Users.SetActive(ctx, actor.ID, organizationID, userID, active, s.cfg.Now())
 	return u, fromRepository(err)
 }

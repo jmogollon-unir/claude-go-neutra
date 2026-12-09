@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"ticketflow/internal/models"
 )
@@ -86,8 +87,9 @@ func (r *Users) ListByOrganization(ctx context.Context, organizationID int64) ([
 }
 
 // SetRole cambia el rol de un miembro de la organización.
-func (r *Users) SetRole(ctx context.Context, actorID, organizationID, userID int64, role models.Role) (models.User, error) {
-	return r.updateMember(ctx, actorID, organizationID, userID, func(tx *sql.Tx) error {
+func (r *Users) SetRole(ctx context.Context, actorID, organizationID, userID int64, role models.Role,
+	now time.Time) (models.User, error) {
+	return r.updateMember(ctx, actorID, organizationID, userID, now, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `UPDATE users SET role = ? WHERE id = ?`, role, userID)
 		return err
 	})
@@ -95,8 +97,9 @@ func (r *Users) SetRole(ctx context.Context, actorID, organizationID, userID int
 
 // SetActive desactiva o reactiva a un miembro. Al desactivarlo se eliminan sus
 // sesiones y códigos, de modo que una reactivación no los recupera.
-func (r *Users) SetActive(ctx context.Context, actorID, organizationID, userID int64, active bool) (models.User, error) {
-	return r.updateMember(ctx, actorID, organizationID, userID, func(tx *sql.Tx) error {
+func (r *Users) SetActive(ctx context.Context, actorID, organizationID, userID int64, active bool,
+	now time.Time) (models.User, error) {
+	return r.updateMember(ctx, actorID, organizationID, userID, now, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET active = ? WHERE id = ?`, active, userID); err != nil {
 			return err
 		}
@@ -116,9 +119,10 @@ func revokeCredentials(ctx context.Context, q querier, userID int64) error {
 }
 
 // updateMember aplica change a un miembro tras comprobar, en la misma
-// transacción, los permisos del actor y el estado de la organización.
+// transacción, los permisos del actor y el estado de la organización. Si deja de
+// ser un agente activo, sus tickets sin resolver quedan sin asignar.
 func (r *Users) updateMember(ctx context.Context, actorID, organizationID, userID int64,
-	change func(*sql.Tx) error) (models.User, error) {
+	now time.Time, change func(*sql.Tx) error) (models.User, error) {
 	var u models.User
 	err := inTx(ctx, r.db, func(tx *sql.Tx) error {
 		if err := requireManager(ctx, tx, actorID, organizationID); err != nil {
@@ -136,7 +140,15 @@ func (r *Users) updateMember(ctx context.Context, actorID, organizationID, userI
 		}
 		var err error
 		u, err = scanUser(tx.QueryRowContext(ctx, byMember, userID, organizationID))
-		return err
+		if err != nil || (u.Active && u.Role == models.RoleAgent) {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE tickets SET assignee_id = NULL, updated_at = ?
+			 WHERE assignee_id = ? AND status NOT IN ('resolved', 'closed')`, toMillis(now), userID); err != nil {
+			return fmt.Errorf("liberar tickets: %w", err)
+		}
+		return nil
 	})
 	return u, err
 }

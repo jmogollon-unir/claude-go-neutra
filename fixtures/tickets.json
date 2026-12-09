@@ -1,0 +1,188 @@
+[
+  {
+    "organization_id": 1,
+    "title": "No funciona la impresora de almacén",
+    "description": "La impresora de etiquetas muestra error de papel aunque está cargada.",
+    "priority": "high",
+    "status": "open",
+    "category": "hardware",
+    "tags": [
+      "almacén",
+      "impresora"
+    ],
+    "creator": "cliente@acme.example",
+    "assignee": null,
+    "created_at": "2026-10-05T08:15:00Z",
+    "updated_at": "2026-10-05T08:15:00Z"
+  },
+  {
+    "organization_id": 1,
+    "title": "Acceso denegado a la VPN",
+    "description": "Desde casa no puedo conectar a la VPN: dice credenciales no válidas.",
+    "priority": "urgent",
+    "status": "in_progress",
+    "category": "red",
+    "tags": [
+      "acceso",
+      "vpn"
+    ],
+    "creator": "cliente@acme.example",
+    "assignee": "agente@acme.example",
+    "created_at": "2026-10-18T07:40:00Z",
+    "updated_at": "2026-10-18T09:02:00Z"
+  },
+  {
+    "organization_id": 1,
+    "title": "Alta de correo para nueva incorporación",
+    "description": "Necesitamos una cuenta de correo para la persona que empieza el lunes.",
+    "priority": "medium",
+    "status": "resolved",
+    "category": "cuentas",
+    "tags": [
+      "alta",
+      "correo"
+    ],
+    "creator": "cliente@acme.example",
+    "assignee": "agente@acme.example",
+    "created_at": "2026-10-27T11:00:00Z",
+    "updated_at": "2026-10-28T16:30:00Z"
+  },
+  {
+    "organization_id": 1,
+    "title": "Pantalla parpadea en recepción",
+    "description": "El monitor de recepción parpadea cada pocos minutos.",
+    "priority": "low",
+    "status": "on_hold",
+    "category": "hardware",
+    "tags": [
+      "monitor"
+    ],
+    "creator": "cliente@acme.example",
+    "assignee": "agente@acme.example",
+    "created_at": "2026-11-03T09:20:00Z",
+    "updated_at": "2026-11-06T10:00:00Z"
+  },
+  {
+    "organization_id": 1,
+    "title": "El ERP va muy lento",
+    "description": "Al generar albaranes el ERP tarda más de un minuto en responder.",
+    "priority": "high",
+    "status": "in_progress",
+    "category": "software",
+    "tags": [
+      "erp",
+      "rendimiento"
+    ],
+    "creator": "admin@acme.example",
+    "assignee": "agente@acme.example",
+    "created_at": "2026-11-12T12:45:00Z",
+    "updated_at": "2026-11-13T08:10:00Z"
+  },
+  {
+    "organization_id": 1,
+    "title": "Solicitud de segundo monitor",
+    "description": "Para el puesto de planificación de rutas sería útil otro monitor.",
+    "priority": "low",
+    "status": "closed",
+    "category": "hardware",
+    "tags": [
+      "monitor",
+      "compras"
+    ],
+    "creator": "cliente@acme.example",
+    "assignee": "agente@acme.example",
+    "created_at": "2026-11-17T10:05:00Z",
+    "updated_at": "2026-11-24T10:05:00Z"
+  },
+  {
+    "organization_id": 1,
+    "title": "No llegan los correos de clientes",
+    "description": "Desde esta mañana no entra ningún correo en el buzón de pedidos.",
+    "priority": "urgent",
+    "status": "open",
+    "category": "software",
+    "tags": [
+      "correo"
+    ],
+    "creator": "cliente@acme.example",
+    "assignee": null,
+    "created_at": "2026-12-01T06:55:00Z",
+    "updated_at": "2026-12-01T06:55:00Z"
+  },
+  {
+    "organization_id": 1,
+    "title": "Wifi inestable en la sala de reuniones",
+    "description": "La conexión se corta durante las videollamadas.",
+    "priority": "medium",
+    "status": "open",
+    "category": "red",
+    "tags": [
+      "wifi"
+    ],
+    "creator": "cliente@acme.example",
+    "assignee": null,
+    "created_at": "2026-12-04T15:30:00Z",
+    "updated_at": "2026-12-04T15:30:00Z"
+  },
+  {
+    "organization_id": 2,
+    "title": "Error al imprimir recetas",
+    "description": "La aplicación de citas falla al imprimir recetas en la consulta 3.",
+    "priority": "urgent",
+    "status": "in_progress",
+    "category": "software",
+    "tags": [
+      "impresora",
+      "recetas"
+    ],
+    "creator": "cliente@globex.example",
+    "assignee": "agente@globex.example",
+    "created_at": "2026-11-09T08:00:00Z",
+    "updated_at": "2026-11-09T08:45:00Z"
+  },
+  {
+    "organization_id": 2,
+    "title": "Restablecer contraseña del laboratorio",
+    "description": "El usuario compartido del laboratorio está bloqueado.",
+    "priority": "high",
+    "status": "resolved",
+    "category": "cuentas",
+    "tags": [
+      "acceso"
+    ],
+    "creator": "cliente@globex.example",
+    "assignee": "agente@globex.example",
+    "created_at": "2026-11-20T13:10:00Z",
+    "updated_at": "2026-11-20T14:00:00Z"
+  },
+  {
+    "organization_id": 2,
+    "title": "Teclado averiado en admisión",
+    "description": "Varias teclas del teclado de admisión no responden.",
+    "priority": "low",
+    "status": "open",
+    "category": "hardware",
+    "tags": [
+      "teclado"
+    ],
+    "creator": "cliente@globex.example",
+    "assignee": null,
+    "created_at": "2026-11-28T09:00:00Z",
+    "updated_at": "2026-11-28T09:00:00Z"
+  },
+  {
+    "organization_id": 2,
+    "title": "Copia de seguridad fallida",
+    "description": "El informe nocturno indica que la copia de historiales no terminó.",
+    "priority": "urgent",
+    "status": "on_hold",
+    "category": "infraestructura",
+    "tags": [
+      "backup"
+    ],
+    "creator": "admin@globex.example",
+    "assignee": "agente@globex.example",
+    "created_at": "2026-12-02T05:30:00Z",
+    "updated_at": "2026-12-03T09:00:00Z"
+  }
+]

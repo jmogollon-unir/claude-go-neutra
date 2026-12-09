@@ -43,3 +43,29 @@ CREATE TABLE invitations (
     expires_at      INTEGER NOT NULL,
     PRIMARY KEY (organization_id, email)
 );
+
+CREATE TABLE tickets (
+    id               INTEGER PRIMARY KEY,
+    organization_id  INTEGER NOT NULL REFERENCES organizations(id),
+    title            TEXT    NOT NULL,
+    description      TEXT    NOT NULL,
+    -- Copias en minúsculas y sin tildes para buscar y ordenar.
+    title_fold       TEXT    NOT NULL,
+    description_fold TEXT    NOT NULL,
+    priority         TEXT    NOT NULL CHECK (priority IN ('low', 'medium', 'high', 'urgent')),
+    status           TEXT    NOT NULL CHECK (status IN ('open', 'in_progress', 'on_hold', 'resolved', 'closed')),
+    category         TEXT    NOT NULL,
+    creator_id       INTEGER NOT NULL REFERENCES users(id),
+    assignee_id      INTEGER REFERENCES users(id),
+    created_at       INTEGER NOT NULL,
+    updated_at       INTEGER NOT NULL
+);
+
+CREATE INDEX tickets_organization ON tickets(organization_id, created_at);
+CREATE INDEX tickets_assignee ON tickets(assignee_id);
+
+CREATE TABLE ticket_tags (
+    ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+    tag       TEXT    NOT NULL,
+    PRIMARY KEY (ticket_id, tag)
+);
